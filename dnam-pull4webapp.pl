@@ -4,10 +4,11 @@ use Getopt::Std;
 use DBI;
 use DBD::Pg qw(:pg_types);
 use Sys::Hostname;
+use Digest::SHA qw(sha256_hex);
 
 
 my $usage = q/Usage:
-  dnam-pull4webapp.pl [-o out.json] [server]
+  dnam-pull4webapp.pl [-o out.json] [-g geno2brnum.tab] [server]
 
    Fetches: regions, datasets[], dx, brains, samples[]
    and prepares a json file with all the parsed data,
@@ -19,17 +20,43 @@ my $usage = q/Usage:
              taken from ~\/.pgpass (rse database)
    -o file : write JSON to file (written to file.tmp first, validated,
              then renamed); without -o the JSON goes to stdout
+   -g file : central genotype mapping used to validate availability flags
+             (default: $GENOBASE\/geno2brnum.tab, or ~\/work\/genotyping\/geno2brnum.tab)
    Warnings and a summary are printed to stderr.
 /;
 
 
 umask 0002;
-getopts('o:h') || die($usage."\n");
+getopts('o:g:h') || die($usage."\n");
 die($usage."\n") if $Getopt::Std::opt_h;
 my $dbh; # global DB handle object
 
+## refuse ambiguous or missing mappings rather than publishing stale genotype flags
+my $genomap=$Getopt::Std::opt_g || ($ENV{GENOBASE} || "$ENV{HOME}/work/genotyping").'/geno2brnum.tab';
+open(my $gf, '<', $genomap) or die("Cannot read genotype mapping $genomap: $!\n");
+my $genosource=do { local $/; <$gf> };
+close($gf);
+my (%geno_br, %geno_id);
+for my $line (split /\n/, $genosource) {
+  next unless $line=~/\S/;
+  my ($geno,$br)=$line=~/^([A-Za-z0-9_]+)\s+Br(\d+)\s*$/;
+  die("Invalid genotype mapping row: $line\n") unless defined($br) && $br>0;
+  $br+=0;
+  die("Duplicate BrNum or genotype ID in $genomap\n") if exists($geno_br{$br}) || exists($geno_id{$geno});
+  $geno_br{$br}=$geno;
+  $geno_id{$geno}=$br;
+}
+die("Empty genotype mapping: $genomap\n") unless keys %geno_br;
+
 my $srv=shift(@ARGV) || 'localhost';
 dbLogin($srv);
+
+## check the full subject table before creating output, including excluded placeholders
+my $gtrows=dbQuery('select brint, case when genotyped is true then 1 else 0 end from subjects');
+my @gt_drift=grep { ($$_[1] ? 1 : 0) != (exists($geno_br{$$_[0]}) ? 1 : 0) } @$gtrows;
+die("Genotype availability differs from $genomap for ".scalar(@gt_drift).
+    " subjects. Run ~/work/R/dbwrk/sync_genotype_status.pl --check, review its preview, then apply and retry.\n") if @gt_drift;
+print STDERR "Genotype mapping: $genomap (SHA256 ".sha256_hex($genosource).")\n";
 
 my $outfile=$Getopt::Std::opt_o;
 my $tmpfile;

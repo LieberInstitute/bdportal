@@ -67,12 +67,6 @@
   cursor:pointer;
 }
 
-.brtbl tr td:nth-child(3)>span, .brtbl tr th:nth-child(3)>span {
-  display: inline-block;
-  padding-right:4px;
-  border-right:1px solid #fff !important;
-  width:100%;
-}
 
 
 .bregxt tbody td .rxtc, .bregxt tbody td .rxtc0,
@@ -144,6 +138,7 @@
 }
 .br-toolbar-n {
   color: var(--bd-ink-3);
+  margin-left: 0.25em;
 }
 
 .brtbl {
@@ -153,7 +148,8 @@
   border-spacing: 0;
   border: 1px solid var(--bd-line);
   border-radius: var(--bd-radius);
-  overflow: hidden;
+  /* clip rounded corners without trapping the sticky cells' scroll container */
+  overflow: clip;
   background-color: var(--bd-surface);
 }
 .brtbl td, .brtbl th {
@@ -171,9 +167,6 @@
 .brtbl tbody tr:nth-child(odd) td { background-color: var(--bd-surface-2); }
 .brtbl tbody tr:hover td { background-color: var(--bd-accent-soft); }
 .brtbl tbody tr:last-child td { border-bottom: none; }
-.brtbl tr td:nth-child(3)>span, .brtbl tr th:nth-child(3)>span {
-  border-right: 1px solid var(--bd-line) !important;
-}
 
 /* per data type sample counts inside a row */
 .brtbl tbody td .xtc, .bregxt tbody td .rxtc {
@@ -219,4 +212,14 @@
   border-radius: var(--bd-radius);
   padding: 6px 10px 8px 4px;
   box-shadow: var(--bd-shadow);
+}
+
+/* let the browser fit Dx to the widest displayed value, including its padding */
+.brtbl .br-dx {
+  white-space: nowrap;
+  text-align: center;
+  border-right: 1px solid var(--bd-line);
+}
+.br-toolbar-options .ckbox-label {
+  white-space: nowrap;
 }

@@ -1760,7 +1760,8 @@ export function RDataProvider( {children} ) {
   }
 
   const fetchZjson = async (url) => {
-    const jres =  await fetch(url, { mode: 'cors'})
+    // revalidate the stable metadata URL after a refresh instead of reusing stale flags
+    const jres =  await fetch(url, { mode: 'cors', cache: 'no-cache'})
     if (!jres.ok) {
       const body = await jres.text().catch(()=> '')
       throw new Error(`[fetchZjson] HTTP ${jres.status} ${jres.statusText} for ${url}${body ? `\n${body.substring(0,500)}` : ''}`)

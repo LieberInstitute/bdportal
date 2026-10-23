@@ -30,31 +30,39 @@ const xtcolors=['#c9e9d1', '#bfdeff', '#f6cdd1' , '#fff0c1',  '#dbd0f0']
 const xtgrey='#cdcdcd'
 //const numsortCols=[   1,                                5,    6,       7,       8,       9,]
 const basecols=['#','BrNum', 'Dx', 'Ancestry', 'Sex', 'Age', 'PMI', 'MoD' ] //region columns to be added
-const guidBasecols=['#','BrNum', 'GUID', 'Dx', 'Ancestry', 'Sex', 'Age', 'PMI', 'MoD' ] //region columns to be added
-const stickyWs=[ 54, 64, 78 ]; //pixels
+const stickyWs=[54, 64]; // fixed widths for row number and BrNum only
 
 function hasGuid(guid) {
 	return String(guid || '').trim().length>0
 }
 
-function getBaseCols(showGuids) {
-	return showGuids ? guidBasecols : basecols
+function isGenotyped(brix) {
+	// use the same has_geno flag as the Select page's with_gt filter
+	return Boolean(dtaBrains[brix]?.[9])
 }
 
-function getStickyCols(showGuids) {
-	return showGuids ? [0, 1, 3] : [0, 1, 2] //stick #, BrNum, Dx
+function getBaseCols(showGuids, showGenotyped) {
+	return [...basecols.slice(0, 2), ...(showGenotyped ? ['GT'] : []),
+		...(showGuids ? ['GUID'] : []), ...basecols.slice(2)]
 }
 
-function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids) {
+function getStickyCols(showGuids, showGenotyped) {
+	return [0, 1, getBaseCols(showGuids, showGenotyped).indexOf('Dx')]
+}
+
+function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
 	const cells=[`${r+1}.`, `Br${brint}`]
+	if (showGenotyped) cells.push(isGenotyped(brix)
+		? <span aria-label="Genotyped" title="Genotyped">{'\u2713'}</span> : '')
 	if (showGuids) cells.push(`${guid}`)
 	cells.push(`${dtaNames.dx[dxix]}`, `${dtaNames.race[raix]}`,
 						`${dtaNames.sex[six]}`, age, pmi, `${dtaNames.mod[mi]}`)
 	return cells
 }
 
-function getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids) {
+function getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
 	const cells=[`${r+1}`, `Br${brint}`]
+	if (showGenotyped) cells.push(isGenotyped(brix) ? 1 : 0)
 	if (showGuids) cells.push(`${guid}`)
 	cells.push(`${dtaNames.dx[dxix]}`, `${dtaNames.race[raix]}`,
 						`${dtaNames.sex[six]}`, age, pmi, `${dtaNames.mod[mi]}`)
@@ -191,40 +199,32 @@ const BrTable = ( props ) => {
   })
 	const m=refData.current
 
-	const baseColCount=getBaseCols(props.showGuids).length
-	const stickyCols=getStickyCols(props.showGuids)
+	const baseColCount=getBaseCols(props.showGuids, props.showGenotyped).length
+	const stickyCols=getStickyCols(props.showGuids, props.showGenotyped)
 	const visibleXTypes=getVisibleXTypes(props.showXType)
-	const stickyOrder = Array.isArray(stickyCols)
-		? stickyCols.filter((c, idx) => stickyCols.indexOf(c) === idx)
-		: Array.from({ length: stickyCols }, (_, i) => i)
-	const stickySet = new Set(stickyOrder)
-	const stickyWByCol = {}
-	stickyOrder.forEach((col, i) => {
-		stickyWByCol[col] = stickyWs[i]
-	})
-	const stickyLeftByCol = {}
-	let stickyAcc = 0
-	stickyOrder.forEach((col) => {
-		stickyLeftByCol[col] = stickyAcc
-		stickyAcc += stickyWByCol[col] || 0
-	})
-	const lastStickyCol = stickyOrder.length ? stickyOrder[stickyOrder.length - 1] : -1
+	const stickySet = new Set(stickyCols)
+	const lastStickyCol = stickyCols[2]
+
+	function stickyStyle(col) {
+		// Dx uses intrinsic table sizing; only the preceding sticky columns are fixed
+		const order=stickyCols.indexOf(col)
+		const left=stickyWs.slice(0, order).reduce((sum, w) => sum+w, 0)
+		return { left, ...(order<2 ? { minWidth:stickyWs[order], maxWidth:stickyWs[order] } : {}) }
+	}
 
 	function renderRow(r, rd, byRegion) { //
 		if (byRegion) { // rd is rds.push([brint, dxix, raix, six, age, pmi, mod, ...rxtcounts]
 			// rxtcounts are per-region arrays of counts (one for each xtype in every array)
 			const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts]=rd
-			const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids)
+			const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids, props.showGenotyped, brix)
 			return(<tr key={`tr${r}`}>{
 			outrd.map(  (e,i)=> {
 					let cl=null, st=null;
 					if (stickySet.has(i)) {
 						cl="app-sticky";
-						let w=(stickyWByCol[i] || 0)
-						if (i===lastStickyCol && w>0) w-=1
-						st=`min-width:${w}px;max-width:${w}px;left:${stickyLeftByCol[i]}px;`
+						st=stickyStyle(i)
 					}
-					return ((i===lastStickyCol) ?  <td key={`r${r}td${i}`} class={cl} style={st}><span>{e}</span></td>
+					return ((i===lastStickyCol) ?  <td key={`r${r}td${i}`} class={`${cl} br-dx`} style={st}><span>{e}</span></td>
 							: <td key={`r${r}td${i}`} class={cl} style={st}> {e} </td>)
 				})}
 				{ //now output the region counts, by xtype in each region
@@ -240,17 +240,15 @@ const BrTable = ( props ) => {
 	 }
 		// --simplified rd: [brint, dxix, raix, six, age, pmi, counts...]
 	 const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts] =rd;
-	 const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids)
+	 const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids, props.showGenotyped, brix)
 		 return(<tr key={`tr${r}`}>{
 				outrd.map(  (e, i)=> {
 				 let cl=null, st=null;
 				 if (stickySet.has(i)) {
 						cl="app-sticky";
-						let w=(stickyWByCol[i] || 0);
-						if (i===lastStickyCol && w>0) w-=1;
-						st=`min-width:${w}px;max-width:${w}px;left:${stickyLeftByCol[i]}px;`
+						st=stickyStyle(i)
 				 }
-				 return ((i===lastStickyCol) ?  <td key={`r${r}td${i}`} class={cl} style={st}><span>{e}</span></td>
+				 return ((i===lastStickyCol) ?  <td key={`r${r}td${i}`} class={`${cl} br-dx`} style={st}><span>{e}</span></td>
 							 : <td key={`r${r}td${i}`} class={cl} style={st}> {e} </td> )
 				 //return (<td key={i}> {e} </td>)
 			 })}
@@ -271,11 +269,9 @@ const BrTable = ( props ) => {
 				 let cl="app-sticky-top", st=null;
 				 if (stickySet.has(i)) {
 						cl="app-sticky-top-l";
-						let w=(stickyWByCol[i] || 0);
-						if (i===lastStickyCol && w>0) w-=1;
-						st=`min-width:${w}px;max-width:${w}px;left:${stickyLeftByCol[i]}px;`
+						st=stickyStyle(i)
 				 }
-				 return ((i===lastStickyCol) ? <td key={`h${i}`} class={cl} style={st}> <span>{e}</span></td>
+				 return ((i===lastStickyCol) ? <td key={`h${i}`} class={`${cl} br-dx`} style={st}> <span>{e}</span></td>
 						: <td key={`h${i}`} class={cl} style={st}> {e} </td>)
 		 } ) )
 	 }
@@ -304,7 +300,7 @@ const BrTable = ( props ) => {
 		m.filteredBrSet=props.brSet
 		m.filteredBrSetVersion=props.brSetVersion
 	}
-  const tblhdr=[...getBaseCols(props.showGuids), ...cntcols]
+  const tblhdr=[...getBaseCols(props.showGuids, props.showGenotyped), ...cntcols]
 	//<Col className="d-flex flex-row-reverse align-items-start justify-content-start m-0 p-0 overflow-auto"
 	let wstyle=null
 	const byRegion=props.byRegion
@@ -317,7 +313,7 @@ const BrTable = ( props ) => {
   const tbclass=byRegion ? "brtbl bregxt flex-shrink-1" : "brtbl flex-shrink-1"
 
 	// console.log(" >>>> ~~~~ rendering BrTable with tblrows:", tblrows);
-	return (<Col id="br-tbl-rx-col" className="d-flex flex-row-reverse flex-shrink-1 align-items-start justify-content-start m-0 p-0 overflow-auto"
+	return (<Col id="br-tbl-rx-col" className="d-flex flex-row flex-shrink-1 align-items-start justify-content-start m-0 p-0 overflow-auto"
 	           style={wstyle}>
 	 <table class={tbclass}><thead>
 		<tr key="t0">
@@ -348,6 +344,7 @@ const BrBrowse = ( ) => {
      const [tbl, setTable]=useState(0); // 0 = no table being shown or requested
 		 const [byRegion, setByRegion]=useState(false)
 		 const [showGuids, setShowGuids]=useState(false)
+		 const [showGenotyped, setShowGenotyped]=useState(false)
 		 const [, forceUpdate] = useReducer((x) => x + 1, 0);
 		 //const [brSet, setBrSet] = useState(null)
 
@@ -474,12 +471,12 @@ const BrBrowse = ( ) => {
 
           const tblrows = tableFilter( m.tblRows, m.brSet ) //filter rows to export according to current brSet
           //const tblhdr=[...basecols, ...cntcols]
-          const rdata=[ [...getBaseCols(showGuids), ...cntcols] ] // add header row
+          const rdata=[ [...getBaseCols(showGuids, showGenotyped), ...cntcols] ] // add header row
           if (byRegion) {
             tblrows.forEach( (rd, r)=>{
               const shcounts=[]
               const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts]=rd
-              const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids)
+              const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix)
               rxtcounts.forEach( (rc,i)=>{
                  rc.forEach( (c,j)=> {
                    if (showXTs[j]) outrd.push(c) //do not export unless shown
@@ -492,7 +489,7 @@ const BrBrowse = ( ) => {
           // simplified table:
           tblrows.forEach( (rd, r)=>{
             const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts] =rd;
-            const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids)
+            const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix)
             counts.forEach( (c,i)=> {
                 if (showXTs[i]) outrd.push(c);
             })
@@ -551,19 +548,24 @@ const BrBrowse = ( ) => {
 
 	prepBrSet() //this might rebuild m.brSet
 	const guidCount=countGuidBrains(m.brSet)
+	const genotypeCount=Array.from(m.brSet || []).filter(isGenotyped).length
   //console.log(" ~~~~~~~~~ rendering BrBrowse() m.reqXType =", m.reqXType, " .. and m.brSet: ", m.brSet);
-  return (<div class="col-12 d-flex flex-column">
+  return (<div class="br-browse col-12 pl-0 d-flex flex-column">
 	   {/*<Row className="pt-1">
 			 &nbsp;
 		   <Button id="b1" style="line-height:90%" onClick={onBtnClick}>Brain table</Button>
 		 </Row>*/}
 		 <Row id="brTblContainer" className="d-flex flex-grow-1 pt-0 mt-0 mr-0 pr-0 justify-content-center flex-nowrap">
 		  {/* <Col className="d-flex mr-0 pr-0 flex-grow-1 align-self-stretch" > */}
-			  <Col className="d-flex flex-column align-items-stretch justify-content-end mb-1">
+			  <Col className="d-flex flex-column align-items-stretch justify-content-end mb-1 pl-1">
 					<Row className="br-toolbar d-flex flex-row justify-content-between align-items-center m-1 pt-1">
 					<span class="br-toolbar-count"><b>{m.brSet ? m.brSet.size : 0}</b> subjects</span>
-					<div class="d-flex flex-row align-items-center">
-					<div className="ckbox-label mr-4" data-toggle="tooltip" data-placement="left" title="Show the NDA pseudo-GUID column" >
+					<div class="br-toolbar-options d-flex flex-row flex-wrap align-items-center">
+					<div className="ckbox-label mr-3" data-toggle="tooltip" data-placement="left" title="Show genotype availability for each subject">
+						<CustomInput type="checkbox" id="ckShowGenotyped" aria-label="Show genotyped status" onChange={() => setShowGenotyped(!showGenotyped)} checked={showGenotyped} />
+						Genotyped <span class="br-toolbar-n">({genotypeCount})</span>
+					</div>
+					<div className="ckbox-label mr-3" data-toggle="tooltip" data-placement="left" title="Show the NDA pseudo-GUID column" >
 						 <CustomInput type="checkbox" id="ckShowGuids" onClick={() => setShowGuids(!showGuids)} checked={showGuids} />
 								 GUIDs <span class="br-toolbar-n">({guidCount})</span>
 					</div>
@@ -576,7 +578,7 @@ const BrBrowse = ( ) => {
 					{/* <Row className="m-1 pt-1 h-100"> */}
 						<BrTable key={`${m.tblkey}-${byRegion ? 'region' : 'total'}`}
 						       tnum={tbl} byRegion={byRegion} tblCols={m.tblCols} tblRows={m.tblRows} brSet={m.brSet}
-						       brSetVersion={m.brSetVersion} showXType={m.showXType} showGuids={showGuids} calcMaxWidth={calcMaxXRwidth} />
+						       brSetVersion={m.brSetVersion} showXType={m.showXType} showGuids={showGuids} showGenotyped={showGenotyped} calcMaxWidth={calcMaxXRwidth} />
 			</Col>
 			<Col className="d-flex flex-column align-items-start">
 			  <Row id="rowFltCtl" className="pl-2 pr-0 pt-1 mt-2 mb-0 d-flex justify-content-start align-items-start"

@@ -5,3 +5,6 @@ node_modules
 
 # private middleware config (DB/JWT secrets)
 server/.env
+
+# local test lists and browser artifacts
+/.test-data/

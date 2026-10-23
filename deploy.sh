@@ -38,4 +38,5 @@ if [[ "$rdest" ]]; then
 else
  /bin/rm -rf $docroot/$bdir/*
 fi
-rsync -av dist/ ${rdest}${docroot}/$bdir/
+## make static assets readable by nginx even when the build uses a private umask
+rsync -av --chmod=D755,F644 dist/ ${rdest}${docroot}/$bdir/

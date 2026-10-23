@@ -3,6 +3,15 @@
 The browser loads `public/data/multi_dta.json.gz` at startup (see
 `RDataProvider` and `loadData()` in `src/comp/RDataCtx.jsx`). It is generated
 from the `rse` PostgreSQL database by `dnam-pull4webapp.pl`.
+The startup request revalidates the metadata URL with the server, so a normal
+page reload picks up a refreshed bundle even when the browser cached the old file.
+
+Genotype availability is maintained from the corrected central mapping,
+`~/work/genotyping/geno2brnum.tab` (on srv16 this resolves to
+`/dbdata/cdb/genotyping/geno2brnum.tab`). The generator checks every database
+subject against that mapping before writing output. A populated
+`subjects.genotype_id` is not a safe fallback: that field can retain an older
+assignment after sample-swap corrections.
 
 ## Command
 
@@ -10,9 +19,31 @@ Run on srv16 (or any host whose `~/.pgpass` has an `rse` entry for the
 server), from the repo root:
 
 ```bash
+perl ~/work/R/dbwrk/sync_genotype_status.pl --check
 ./dnam-pull4webapp.pl -o public/data/multi_dta.json          # default server: localhost
 gzip -9 -f public/data/multi_dta.json                         # -> multi_dta.json.gz
 ```
+
+If the genotype check fails, preview and reconcile the flags first:
+
+```bash
+mkdir -p .test-data
+perl ~/work/R/dbwrk/sync_genotype_status.pl --report .test-data/genotype-status-preview.json
+perl ~/work/R/dbwrk/sync_genotype_status.pl --apply --report .test-data/genotype-status-before.json
+```
+
+The synchronizer runs on srv16 with local PostgreSQL peer authentication.
+It sets `subjects.genotyped=true` for mapped donors and NULL for unmapped
+donors (unknown availability), and leaves genotype IDs and demographics alone.
+`--apply` requires a new report filename and saves the prior flags before the
+transaction commits. Review the preview, including genotype-ID drift, before
+applying it. Re-run the check after updating the central mapping or importing
+subjects. The generator rejects an empty, malformed, or ambiguous mapping and
+any availability disagreement; it does not repair the database itself.
+Use `--mapping FILE` for the synchronizer and `-g FILE` for the generator to
+validate against the same alternate mapping. The generator otherwise uses
+`$GENOBASE/geno2brnum.tab`, falling back to `~/work/genotyping/geno2brnum.tab`,
+and prints the mapping's SHA256 for provenance.
 
 With `-o`, the script writes `file.tmp`, parses it back with `JSON::PP`,
 checks that every top-level array is present and that `datasets`/`sdata`
