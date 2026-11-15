@@ -12,6 +12,7 @@ operational docs live in `docs/`:
 - `docs/data-refresh.md`: regenerating `public/data/multi_dta.json.gz` with
   `dnam-pull4webapp.pl`, its data rules, and the DB/RSE upstream in dbwrk.
 - `docs/releases/`: dated release notes (what data/schema/code changed).
+- `docs/TODO.md`: decided but unstarted work (genotype download rewrite).
 - `README-project.md`: architecture overview.
 
 ## Working rules
