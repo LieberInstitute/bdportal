@@ -2,10 +2,12 @@
 
 ## Current state
 
-genotype-rewrite at 8d58e70 integrates the release CLI on the pipeline branch
-feature/portal-release-subsets at ec9eb8d. Isolated tests use synthetic data,
-an ephemeral PostgreSQL cluster and a private worker spool. No real release
-is qualified for this portal. DEV and production still serve their prior builds.
+DEV at https://db.libd.net/dev/bdportal/ serves the genotype pilot from portal
+revision 9941baf and pipeline ec9eb8d (feature branch history a0d5e14).
+The release includes 973 imputed sites from chr22:20000000-20200000 and 477
+preferred donors across two batches. DEV has a private worker, a separate
+PostgreSQL database and one level-2 account. The production service and index
+matched their pre-deployment PID and SHA256.
 
 ## Works now
 
@@ -23,17 +25,16 @@ The filter, identity and product contract is in [docs/TODO.md](docs/TODO.md).
 
 ## Waiting on people
 
-1. Confirm source coverage, processing sex, chrX dosage scale and identity holds
-   for the preferred calls in geno2brnum.tab. Use the saved batch frequencies.
-2. Approve a DEV database target for the queue and useracc.level migration. Confirm
-   resource limits and private staging isolation from other middleware units.
+1. Confirm the pilot results before widening the DEV release.
+2. Review chromosome X processing sex, dosage scale and coverage before
+   offering chrX. Wider donor coverage needs the identity review and source
+   checks described in the release documentation.
 
 ## Next
 
-1. Qualify a versioned real-data release with the reviewed source evidence.
-2. Provision the approved DEV database, worker, mail and isolated spool.
-3. Benchmark a small permitted request and verify the DEV rollout and rollback
-   procedure in docs/genotype-download.md.
+1. Collect DEV test results and qualify a wider imputed release.
+2. Verify real typed VCF and raw IDAT delivery before offering them in DEV.
+3. Measure storage and wall time for the wider release before a broader rollout.
 
 ## Resuming
 

@@ -1,5 +1,22 @@
 # Development log
 
+## 2026-11-30  DEV genotype pilot
+
+Branch genotype-rewrite, implementation and deployed build 9941baf.
+Pipeline feature/portal-release-subsets at ec9eb8d. Done: qualified a
+chr22 slice from two real batches, created the separate DEV genotype
+database, activated level-based access and deployed the DEV UI and worker.
+[DEV pilot details and rollback](genotype-download.md#current-dev-pilot).
+
+Measured: 477 preferred donors and 973 retained source sites. A real
+two-donor HTTPS request delivered 833 variants with identical VCF/BCF/PGEN
+keys. The request was audited once and the notification was accepted by the
+relay. Unsigned download denied. Synthetic browser integration passed.
+Production PID and static index SHA256 matched their pre-deployment values.
+
+Pending: a wider source release, chrX qualification, real typed/IDAT
+coverage checks and production rollout.
+
 ## 2026-11-30  Simplify permissions and reuse source frequencies
 
 Portal 8d58e70 and pipeline ec9eb8d. Done: live useracc schema confirmed

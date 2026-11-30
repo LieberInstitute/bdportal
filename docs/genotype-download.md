@@ -39,7 +39,10 @@ useracc.level and creates genotype_job on an approved database.
 
 server/genotype/config.js reads the JSON file named by GENOTYPE_CONFIG. Set
 absolute paths for spool, pipeline, release, genobase and python. Supply the
-SHA256 of release/release.json as releaseHash. Set products to the supported subset of vcf, bcf, pgen, typed and
+SHA256 of release/release.json as releaseHash. A separate optional
+database object supplies node-postgres connection options for the genotype API.
+When present, point the worker at the same database using its libpq settings.
+The optional scope string appears in the request dialog. Set products to the supported subset of vcf, bcf, pgen, typed and
 idat. Configure portalUrl (the DEV application root for a DEV worker) and
 mailUrl (the approved relay). Keep private config outside git.
 
@@ -96,6 +99,50 @@ The /devel/bdportal/api/ route also uses 4095.
   check the DEV proxy and login. Retain the queue and audit rows. Keep the
   obsolete genotype route unavailable pending an explicit decision on the
   stale identity mapping. Preserve enforcement of the useracc levels.
+
+## Current DEV pilot
+
+Deployed 2026-11-30 from genotype-rewrite 9941baf with pipeline
+feature/portal-release-subsets ec9eb8d. The subsystem uses the
+bdportal_genotype_dev database on srv16, a private spool at
+/var/lib/bdportal-genotype-dev/spool and two systemd units:
+
+- bdportal-server-dev handles port 4097. Its drop-in
+  20-genotype-pilot.conf selects the bdportaldev service user and pilot
+  configuration. Existing expression routes still use rse.
+- bdportal-genotype-dev-worker handles extraction, notification and cleanup.
+  Both DEV units use the pilot database for genotype jobs. No migration or
+  level change was made in rse. The DEV copy has 69 level-1 and one level-2
+  account.
+
+The input slices are chr22:20000000-20200000 from chrAll_concat.bcf and its
+CSI index in gt_2.5Mv1.6-2507_n336 and gt_2.5Mv1.6-2603_n144, under
+/dbdata/cdb/genotyping/processed_data/imputed/postmortem. The deployed
+release manifest at /var/lib/bdportal-genotype-dev/release/release.json
+identifies the source inputs and hashes. The assembler uses their native batch
+AF/R2. Eligible calls come from geno2brnum.tab and a read-only rse snapshot.
+Donors with reported array flags, proposed reassignments, negative genotype
+identity checks or dropped subject status were excluded. The worker checks
+the live mapping hash before publishing. Refresh the DEV inventory snapshot
+after any changes to the reviewed identity evidence.
+
+The pilot offers imputed VCF, BCF and PGEN. There are 477 eligible donors
+and 973 retained sites before request filters. A two-donor HTTPS request
+returned 833 identical ordered variant keys in all three formats, with one
+req_geno audit row and successful relay delivery. An unsigned download was
+denied. Existing DEV expression smoke routes reported pl/r and 12 RNA-seq
+datasets. The production service PID and index hash matched the baseline.
+
+Runtime settings and the private rollback copy are recorded under
+/scratch/gpertea/bdportal-dev-genotype-pilot. The rollback directory contains
+the pre-pilot static tree, original DEV unit, and the versioned pre-rewrite
+middleware at a66c0fe. The build used the documented DEV base and published
+assets before switching index.html, retaining the previous hashed assets.
+To suspend genotype testing while retaining DEV expression access, stop the
+worker and override GENOTYPE_CONFIG with an empty value in the DEV unit,
+then reload and restart only that unit. Restore the saved static index and
+assets if rolling back the UI, and confirm the DEV health and expression
+routes. Keep the private queue, audit rows and rollback files for review.
 
 ## Isolated regression test
 
