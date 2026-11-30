@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { DlgModal } from './DlgModal'
 
 const choices = [['vcf','Imputed VCF'], ['bcf','Imputed BCF'], ['pgen','Dosage PGEN'],
@@ -13,12 +13,30 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [job,setJob]=useState('')
+  const [options,setOptions]=useState(null)
   const attempt=useRef(null)
   const imputed=products.some(p=>['vcf','bcf','pgen'].includes(p))
   const donors=isOpen ? getDonors() : []
 
+  useEffect(()=>{
+    if (!isOpen) return
+    let active=true
+    setJob('')
+    setError('')
+    setOptions(null)
+    submit({},'/options').then(result=>{
+      if (!active) return
+      setOptions(result)
+      setProducts(current=>{
+        const supported=current.filter(product=>result.products.includes(product))
+        return supported.length ? supported : result.products.slice(0,1)
+      })
+    }).catch(e=>{ if (active) setError(e.message) })
+    return ()=>{ active=false }
+  },[isOpen,submit])
+
   async function request() {
-    if (busy || !products.length || job) return false
+    if (busy || !options || !products.length || job) return false
     const spec={brnums:donors.slice().sort(), products:products.slice().sort()}
     if (imputed) Object.assign(spec,{mafPopulation:population, mafMin:Number(percent)/100,
       combinedR2Min:Number(r2), allowGuarded:guard})
@@ -38,16 +56,18 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
 
   return <DlgModal isOpen={isOpen} toggle={()=>{if (!busy) toggle()}} title="Request genotype data"
     button={job ? null : 'Request'} buttonClose={job ? 'Close' : 'Cancel'}
-    onShow={()=>{setJob('');setError('')}} buttonEnable={()=>products.length>0 && !busy} onSubmit={request}>
+    buttonEnable={()=>Boolean(options && products.length && !busy)} onSubmit={request}>
     {job ? <p role="status">Request accepted. <a href={'#/genotype/'+job}>View job {job}</a>.
       A download link will be emailed to {email}.</p> :
       <fieldset disabled={busy}>
         <legend>{donors.length} selected donors</legend>
         <p>Available donors will be included. The download lists omissions and their reasons.</p>
-        {choices.map(([value,label])=><label className="d-block" key={value}>
+        {options?.scope && <p role="status">{options.scope}</p>}
+        {!options && !error && <p role="status">Checking genotype access...</p>}
+        {choices.filter(([value])=>options?.products.includes(value)).map(([value,label])=><label className="d-block" key={value}>
           <input type="checkbox" checked={products.includes(value)} onChange={e=>setProducts(
             e.currentTarget.checked ? [...products,value] : products.filter(p=>p!==value))}/> {label}</label>)}
-        {imputed && <fieldset>
+        {options && imputed && <fieldset>
           <legend>Imputed variant filters</legend>
           <label>Measure MAF in <select value={population} onChange={e=>setPopulation(e.currentTarget.value)}>
             <option value="source">Source release</option><option value="selected">My delivered donors</option>

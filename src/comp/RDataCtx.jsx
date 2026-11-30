@@ -2006,8 +2006,8 @@ export async function logAction(uaction, udsets, ureqtext) { //udsets must be an
   }*/
 }
 
-export async function reqGenotypes(spec) {
-  const res=await fetch(`${MW_SERVER}/gtreq`, {
+export async function reqGenotypes(spec, action = '') {
+  const res=await fetch(`${MW_SERVER}/gtreq${action}`, {
     method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...spec,tok:rGlobs.login_jwt})
   })

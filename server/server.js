@@ -377,8 +377,10 @@ app.post('/ulog', async (req, res) => {
 })
 
 const genotypeSettings = genotypeConfig(process.env.GENOTYPE_CONFIG);
+// DEV can keep its queue and permission tiers in a separate PostgreSQL database.
+const genotypeDb = genotypeSettings?.database ? new Pool(genotypeSettings.database) : null;
 app.use('/gtreq', genotype.routes({
-  query: (sql, values) => db.wquery(sql, values, null),
+  query: (sql, values) => genotypeDb ? genotypeDb.query(sql, values) : db.wquery(sql, values, null),
   config: genotypeSettings,
   secret: jwt_shh
 }))

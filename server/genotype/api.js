@@ -46,6 +46,10 @@ function routes({query, config, secret}) {
       next()
     } catch (e) { next(e) }
   })
+  router.post('/options', (_req,res) => {
+    res.set('Cache-Control','private, no-store')
+    res.json({products:config.products, scope:config.scope})
+  })
   router.post('/',async (req,res,next) => {
     try {
       const spec = specification(req.body,config)

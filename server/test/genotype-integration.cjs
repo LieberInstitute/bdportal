@@ -33,7 +33,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
                                ('chip1',1000,true,null,'A',.994,'test','1')`)
   const config={release:path.join(root,'release'),genobase:root,retentionHours:72,
     spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
-    products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
+    products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
     releaseHash:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'release/release.json'))).digest('hex')}
   const secret=crypto.randomBytes(32)
   const tok=jwt.sign('tester',secret)
@@ -57,9 +57,11 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
     mafPopulation:'source',mafMin:.01,combinedR2Min:.8,allowGuarded:false}
   assert.equal((await post('',{...spec,tok:'invalid'})).status,403)
   assert.equal((await post('',spec)).status,403)
+  assert.equal((await post('/options',{tok})).status,403)
   await db.query("update useracc set level=2 where login='tester'")
   for (const patch of [{mafMin:'.1'},{combinedR2Min:.29},{products:['x']},{brnums:[]},{mafPopulation:'batch'}])
     assert.equal((await post('',{...spec,...patch})).status,400)
+  assert.equal((await (await post('/options',{tok})).json()).scope,'Synthetic DEV pilot')
   const [first,retry]=await Promise.all([post('',spec),post('',spec)])
   assert.equal(first.status,202)
   const id=(await first.json()).id
@@ -158,6 +160,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   if (await page.locator('#sex .lg-apply').isVisible()) await page.locator('#sex .lg-apply').click()
   async function submitDialog(selected) {
     await page.getByRole('button',{name:'Request Genotypes'}).click()
+    await page.getByText('Synthetic DEV pilot',{exact:true}).waitFor()
     const pop=page.getByLabel('Measure MAF in')
     assert.equal(await pop.inputValue(),'source')
     if (selected) {
