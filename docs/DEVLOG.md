@@ -1,5 +1,16 @@
 # Development log
 
+## 2026-11-30  Simplify permissions and reuse source frequencies
+
+Portal 8d58e70 and pipeline ec9eb8d. Done: live useracc schema confirmed
+login as its only column and primary key. The branch adds level 1 for
+expression access and level 2 for genotype requests. Pipeline native INFO
+uses saved batch frequencies with preferred genotype columns. Measured:
+six pipeline tests and the isolated browser/API/worker suite pass. PLINK2
+dosage import gave cohort frequencies 0.019989 and 0.25 for two synthetic
+sites with source MAF 0.4, retaining only 0.25 at --maf 0.1.
+Live migration, chrX/source qualification and DEV deployment are pending.
+
 ## 2026-11-30  Genotype release request integration
 
 Branch genotype-rewrite, implementation d5ceacd. Pipeline companion
