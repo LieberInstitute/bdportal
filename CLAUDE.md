@@ -1,5 +1,7 @@
 # bdportal
 
+Current branch state is in [STATUS.md](STATUS.md). Development history is in [docs/DEVLOG.md](docs/DEVLOG.md).
+
 LIBD Brain Data Portal: Preact/Vite frontend (repo root) plus a Node/Express
 middleware in `server/`, backed by the PostgreSQL `rse` database and the
 HDF5 RSE store maintained in `~/work/R/dbwrk`.
@@ -12,7 +14,7 @@ operational docs live in `docs/`:
 - `docs/data-refresh.md`: regenerating `public/data/multi_dta.json.gz` with
   `dnam-pull4webapp.pl`, its data rules, and the DB/RSE upstream in dbwrk.
 - `docs/releases/`: dated release notes (what data/schema/code changed).
-- `docs/TODO.md`: decided but unstarted work (genotype download rewrite).
+- `docs/TODO.md`: genotype download scope and filter contract.
 - `README-project.md`: architecture overview.
 
 ## Working rules

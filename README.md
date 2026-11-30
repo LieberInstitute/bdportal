@@ -1,5 +1,7 @@
 # bdportal
 
+Current branch state is in [STATUS.md](STATUS.md). Development history is in [docs/DEVLOG.md](docs/DEVLOG.md).
+
 Internal LIBD Brain Data Portal web application.
 
 For current setup, architecture, and agent orientation notes, start here:

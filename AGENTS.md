@@ -1,5 +1,7 @@
 # bdportal Agent Guide
 
+Current branch state is in [STATUS.md](STATUS.md). Development history is in [docs/DEVLOG.md](docs/DEVLOG.md).
+
 ## Project Snapshot
 
 bdportal is the LIBD Brain Data Portal, an internal web app for browsing brain/sample metadata and requesting or exploring derived data products.
