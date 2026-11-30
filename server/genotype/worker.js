@@ -179,7 +179,7 @@ async function tick(client,cfg,notify) {
     const dir=path.join(cfg.spool,job.id)
     let state='ready', detail=null
     try {
-      if (!await permitted(query,job.login,cfg.permission)) throw new Error('Permission revoked')
+      if (!await permitted(query,job.login)) throw new Error('Permission revoked')
       await fs.mkdir(cfg.spool,{recursive:true,mode:0o700})
       const spool=await fs.stat(cfg.spool)
       if (!spool.isDirectory() || spool.mode & 0o077) throw new Error('Private 0700 spool required')

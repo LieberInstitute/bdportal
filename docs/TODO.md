@@ -37,12 +37,13 @@ values. Display MAF as a percentage with its equivalent fraction (1% = 0.01).
 The API and pipeline accept fractions.
 
 - **MAF in the source release** is the default for every selection size
-  (minimum 0.01, range [0, 0.5]). Use a named, versioned roster with one
-  eligible assay per donor. At each normalized biallelic site, pool aligned
-  ALT frequencies weighted by covered allele counts across source batches,
+  (minimum 0.01, range [0, 0.5]). Use the saved imputation batch frequencies.
+  At each normalized biallelic site, pool aligned INFO/AF values weighted
+  by covered allele counts across the original imputation batches,
   then fold the pooled frequency p to min(p, 1-p). Folding each batch first
   can count different alleles. The same release provides a stable frequency
-  criterion even for one donor.
+  criterion even for one donor. Select genotype columns using the preferred
+  assay mapping. Original batch frequencies can include alternate assays.
 - **MAF in my selected donors** uses the same threshold in place of the
   optional source MAF cutoff. After resolving the delivered cohort, compute
   p as the sum of nonmissing ALT dosages divided by their total ploidy, then
@@ -87,8 +88,8 @@ and local AGENTS.md document source tiers, dosage rules and supported outputs.
    chrAll_concat.bcf. Verify unfiltered coverage, sample headers, GRCh38 REF,
    indexes and one preferred assay per source donor. Build a full-precision
    table keyed by normalized CHROM/POS/REF/ALT with batch R2, aligned AF,
-   covered donors/alleles and expected copies. Validate the population behind
-   each AF against the release roster. Retain coverage information sufficient
+   covered donors/alleles and expected copies. Record the original batch
+   allele count behind native AF. Retain coverage information sufficient
    to intersect batch coverage with a requested donor set. Bind quality
    tables, roster, mapping and source files to the release manifest. Apply
    the fixed source floors before constructing the working genotype files.
@@ -199,14 +200,14 @@ and local AGENTS.md document source tiers, dosage rules and supported outputs.
 - Run asynchronous jobs on srv16 with private per-request downloads and a
   three-day expiry. Allow partial results and identify omitted donors and
   reasons per product. Typed-only and IDAT-only requests are supported.
-- Keep the existing login-based access model. Add an optional explicit
-  genotype permission checked by the server. Its migration starts with zero
-  grants. See docs/genotype-download.md for rollout and rollback. Omit
+- Add useracc.level. Level 1 allows expression assays. Level 2 also allows
+  genotype requests and downloads. Existing and new accounts default to
+  level 1. See docs/genotype-download.md for rollout and rollback. Omit
   disputed or ambiguous identities pending review.
 - Include GRCh38 chrX and both PARs when processing sex, source GT/DS scale
   and per-site coverage can be qualified. Samples outside a returned batch
   record stay missing. The catalog needs a reviewed preferred roster,
-  identity holds and reconciled allele frequencies for that roster.
+  identity holds and original imputation batch coverage.
 - DEV deployment requires a qualified release and an approved database for
-  queue and permission tables. See STATUS.md for verified branch behavior
+  genotype_job and the useracc.level migration. See STATUS.md for verified branch behavior
   and outstanding real-data checks.

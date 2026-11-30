@@ -54,7 +54,7 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
           </select></label>
           <label className="d-block">Minimum MAF (%) <input type="number" min="0" max="50" step="any" required
             value={percent} onInput={e=>setPercent(e.currentTarget.value)}/> ({Number(percent)/100} as a fraction)</label>
-          <p>The source release uses a fixed roster. In ten diploid donors with complete dosage,
+          <p>The source release uses saved imputation batch frequencies. In ten diploid donors with complete dosage,
             1% corresponds to 0.2 minor-allele copies.</p>
           <label>Minimum combined R2 <input type="number" min="0.3" max="1" step="any" required
             value={r2} onInput={e=>setR2(e.currentTarget.value)}/></label>

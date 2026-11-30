@@ -13,8 +13,8 @@ module.exports = function readConfig(file) {
   c.retentionHours ??= 72
   for (const k of ['maxDonors','retentionHours','maxArchiveBytes','maxStageBytes','minFreeBytes','maxMinutes'])
     if (!Number.isSafeInteger(c[k]) || c[k]<1) throw new Error('Invalid '+k)
-  if (!['login','explicit'].includes(c.permission) || !/^[a-f0-9]{64}$/.test(c.releaseHash) ||
+  if (!/^[a-f0-9]{64}$/.test(c.releaseHash) ||
       !Array.isArray(c.products) || !c.products.length || !c.products.every(p=>products.includes(p)))
-    throw new Error('Invalid genotype access mode, release hash, or products')
+    throw new Error('Invalid genotype release hash or products')
   return c
 }

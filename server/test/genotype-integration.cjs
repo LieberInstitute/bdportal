@@ -20,15 +20,18 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   t.after(()=>db.end())
   assert.equal((await db.query('show data_directory')).rows[0].data_directory,path.join(root,'pg'))
   await db.query('create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text)')
+  await db.query("insert into useracc(login) values ('tester')")
   await db.query(await fs.readFile(path.join(__dirname,'../genotype/schema.sql'),'utf8'))
-  await db.query("insert into useracc values ('tester'),('other')")
+  await db.query("insert into useracc(login) values ('other')")
+  assert.deepEqual((await db.query('select level from useracc order by login')).rows,[{level:1},{level:1}])
+  await assert.rejects(db.query("update useracc set level=3 where login='tester'"), {code:'23514'})
   await db.query(`create table subjects(brint int,genotype_id text);
     create table gt_info(geno_id text,brint int,preferred bool,gt_check bool,batch text,
                          call_rate float,arr_type text,arr_ver text);
     insert into subjects values (763,'chip0'),(1000,'chip1');
     insert into gt_info values ('chip0',763,true,true,'A',.987,'test','1'),
                                ('chip1',1000,true,null,'A',.994,'test','1')`)
-  const config={release:path.join(root,'release'),genobase:root,permission:'login',retentionHours:72,
+  const config={release:path.join(root,'release'),genobase:root,retentionHours:72,
     spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
     products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
     releaseHash:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'release/release.json'))).digest('hex')}
@@ -53,11 +56,10 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   const spec={requestKey:crypto.randomUUID(),tok,brnums:['Br763','Br1000','Br9998'],products:config.products,
     mafPopulation:'source',mafMin:.01,combinedR2Min:.8,allowGuarded:false}
   assert.equal((await post('',{...spec,tok:'invalid'})).status,403)
+  assert.equal((await post('',spec)).status,403)
+  await db.query("update useracc set level=2 where login='tester'")
   for (const patch of [{mafMin:'.1'},{combinedR2Min:.29},{products:['x']},{brnums:[]},{mafPopulation:'batch'}])
     assert.equal((await post('',{...spec,...patch})).status,400)
-  config.permission='explicit'
-  assert.equal((await post('',spec)).status,403)
-  await db.query("insert into genotype_download_permission values ('tester')")
   const [first,retry]=await Promise.all([post('',spec),post('',spec)])
   assert.equal(first.status,202)
   const id=(await first.json()).id
@@ -89,9 +91,9 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await db.query('update genotype_job set notify_after=now()')
   await tick(db,config,notify)
   assert.deepEqual(messages,[id])
-  await db.query('delete from genotype_download_permission')
+  await db.query("update useracc set level=1 where login='tester'")
   assert.equal((await post('/'+id+'/download',{tok})).status,403)
-  config.permission='login'
+  await db.query("update useracc set level=2")
   assert.equal((await post('/'+id+'/download',{tok:jwt.sign('other',secret)})).status,404)
   await db.query("update genotype_job set expires_at=now()-interval '1 second'")
   assert.equal((await post('/'+id+'/download',{tok})).status,410)
@@ -110,12 +112,12 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await tick(db,config,notify)
   await db.query("update subjects set genotype_id='chip1' where brint=1000")
   const failedId=(await (await post('',{...spec,requestKey:crypto.randomUUID()})).json()).id
-  config.permission='explicit'
+  await db.query("update useracc set level=1 where login='tester'")
   await tick(db,config,notify)
   assert.equal((await db.query('select state from genotype_job where id=$1',[failedId])).rows[0].state,'failed')
   await assert.rejects(fs.access(path.join(config.spool,failedId,'download.tar')))
   await tick(db,config,notify)
-  config.permission='login'
+  await db.query("update useracc set level=2 where login='tester'")
   // boot the actual middleware with its db.js adapter on this socket-only database
   const configFile=path.join(root,'genotype-test.json')
   await fs.writeFile(configFile,JSON.stringify(config))

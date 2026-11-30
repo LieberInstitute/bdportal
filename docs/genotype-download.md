@@ -9,29 +9,23 @@ the web root. The worker and middleware share the same private spool.
 ## Access and migration
 
 The rse schema source ~/work/R/dbwrk/sql/_db_.create_tables.sql at 37ca76c
-defines useracc(login); server/server.js checks membership before forwarding
-production authentication. A read-only schema inspection on 2026-11-30 found
-useracc.login and neither genotype job table. server/genotype/schema.sql
-contains additive DDL for an explicitly approved database. Installation is
-manual. The application does not create tables or update user permissions.
+defines useracc(login). A read-only inspection on srv16 confirmed login is
+the only column and is the primary key. server/server.js checks membership
+before forwarding authentication. server/genotype/schema.sql adds
+useracc.level and creates genotype_job on an approved database.
 
-1. Review the target database, schema, private spool ownership, release ID
-   and permissions with its administrator. Install the DDL on the approved
-   target. For DEV, keep the queue, mail configuration and storage isolated
-   from production. No live database migration has been applied.
-2. Give the middleware role SELECT and INSERT on genotype_job, SELECT on
-   genotype_download_permission, and its existing INSERT on userlog. The
-   worker requires SELECT and UPDATE on genotype_job and SELECT on
-   genotype_download_permission, subjects and gt_info. Neither runtime
-   role needs write permission on useracc or genotype_download_permission.
-3. In login mode the existing portal JWT authorizes genotype requests.
-   Explicit mode additionally requires a login row in the separate permission
-   table. It starts empty. Enroll reviewed logins individually through an
-   administrator. Do not copy the useracc roster into this table. Check a
-   permitted and a denied account before activating explicit mode. Switch the
-   API and worker together. Submission, execution, status and download each
-   enforce the configured permission. Downloads also require the job owner's
-   login and an unexpired result.
+1. Review the database, private spool ownership and release ID with the
+   administrator. For DEV, keep the queue, mail configuration and storage
+   isolated from production.
+2. The middleware role needs SELECT and INSERT on genotype_job, SELECT on
+   useracc, and its existing INSERT on userlog. The worker needs SELECT and
+   UPDATE on genotype_job and SELECT on useracc, subjects and gt_info.
+   Runtime roles use read access to useracc.
+3. Level 1 allows the existing portal and expression workflow. Level 2 also
+   allows genotype downloads. Existing accounts and new inserts default to
+   level 1. An administrator sets level 2 explicitly for approved accounts.
+   Submission, execution, status and download each check the current level.
+   Downloads also require the job owner's login and an unexpired result.
 4. Review holds with the release. The worker intersects the roster with
    subjects.genotype_id and gt_info using the exact preferred assay, donor,
    batch, preferred flag and gt_check. It omits negative identity checks,
@@ -45,8 +39,7 @@ manual. The application does not create tables or update user permissions.
 
 server/genotype/config.js reads the JSON file named by GENOTYPE_CONFIG. Set
 absolute paths for spool, pipeline, release, genobase and python. Supply the
-SHA256 of release/release.json as releaseHash. Set permission to login or
-explicit, and products to the supported subset of vcf, bcf, pgen, typed and
+SHA256 of release/release.json as releaseHash. Set products to the supported subset of vcf, bcf, pgen, typed and
 idat. Configure portalUrl (the DEV application root for a DEV worker) and
 mailUrl (the approved relay). Keep private config outside git.
 
@@ -102,8 +95,7 @@ The /devel/bdportal/api/ route also uses 4095.
   saved DEV static tree, middleware and settings, restart the DEV unit, and
   check the DEV proxy and login. Retain the queue and audit rows. Keep the
   obsolete genotype route unavailable pending an explicit decision on the
-  stale identity mapping. A rollback must preserve an enabled explicit
-  permission policy.
+  stale identity mapping. Preserve enforcement of the useracc levels.
 
 ## Isolated regression test
 

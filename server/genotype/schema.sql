@@ -1,8 +1,7 @@
 -- apply only to an approved database; no grants are populated by this migration
 BEGIN;
-CREATE TABLE genotype_download_permission (
-  login varchar(64) PRIMARY KEY REFERENCES useracc(login) ON DELETE CASCADE
-);
+ALTER TABLE useracc ADD COLUMN level smallint NOT NULL DEFAULT 1
+  CHECK (level IN (1, 2));
 CREATE TABLE genotype_job (
   id uuid PRIMARY KEY,
   login varchar(64) NOT NULL,
