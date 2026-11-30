@@ -2006,21 +2006,14 @@ export async function logAction(uaction, udsets, ureqtext) { //udsets must be an
   }*/
 }
 
-export async function reqGenotypes(barr) { //barr must be an array!
-  if (!rGlobs.login) return;
-  const reqdat={
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tok:rGlobs.login_jwt, brnums:barr })
-  }
-  //console.log("sending genotypes request..");
-  const res=await fetch(`${MW_SERVER}/gtreq`, reqdat)
-  //res=await fetch(`${MW_SERVER}/pgdb/gcheck`, reqOpts)
-  if (res) {
-    //console.log("gt req placed, res:", res);
-    const tres=await res.text();
-    //console.log("   res.text():", tres)
-    return tres;
-  }
+export async function reqGenotypes(spec) {
+  const res=await fetch(`${MW_SERVER}/gtreq`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...spec,tok:rGlobs.login_jwt})
+  })
+  const result=await res.json()
+  if (!res.ok) throw new Error(result.message || 'Genotype request failed.')
+  return result
 }
 
 export async function saveRStagedFile(relpath, newfname) {

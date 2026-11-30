@@ -1,58 +1,70 @@
-import {DlgModal} from './DlgModal'
-import { mwMail, logAction, reqGenotypes } from './RDataCtx';
-import $ from 'jquery';
-import {Row, Col, Input, Button} from 'reactstrap'
+import { useRef, useState } from 'preact/hooks'
+import { DlgModal } from './DlgModal'
 
-export function DlgReqGeno(props) {
-  //let brarr=[]
-  let brcount=0;
+const choices = [['vcf','Imputed VCF'], ['bcf','Imputed BCF'], ['pgen','Dosage PGEN'],
+  ['typed','Typed VCFs'], ['idat','Raw IDAT pairs']]
 
-  function onShow() {
-     if (props.getData)
-        brcount=props.getData()
-     $('#numbr').html(`<b>${brcount}</b>`)
+export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
+  const [population,setPopulation]=useState('source')
+  const [percent,setPercent]=useState('1')
+  const [r2,setR2]=useState('0.8')
+  const [guard,setGuard]=useState(false)
+  const [products,setProducts]=useState(['vcf'])
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [job,setJob]=useState('')
+  const attempt=useRef(null)
+  const imputed=products.some(p=>['vcf','bcf','pgen'].includes(p))
+  const donors=isOpen ? getDonors() : []
+
+  async function request() {
+    if (busy || !products.length || job) return false
+    const spec={brnums:donors.slice().sort(), products:products.slice().sort()}
+    if (imputed) Object.assign(spec,{mafPopulation:population, mafMin:Number(percent)/100,
+      combinedR2Min:Number(r2), allowGuarded:guard})
+    const key=JSON.stringify(spec)
+    if (attempt.current?.key !== key) attempt.current={key,id:crypto.randomUUID()}
+    setBusy(true)
+    setError('')
+    try {
+      const result=await submit({...spec,requestKey:attempt.current.id})
+      setJob(result.id)
+      attempt.current=null
+    } catch (e) {
+      setError(e.message)
+    } finally { setBusy(false) }
+    return false
   }
 
-  //onSubmit must be set in the caller
-  return ( <DlgModal { ...props} title="Requesting genotype data" button={'Request'} onShow={onShow} buttonClose="Cancel" >
-      <p style="font-size:95%;">
-        <br />
-        If choosing the <i>"Request"</i> button below, a custom VCF.gz file with the genotype data of the
-        selected subjects (<span id="numbr"><b>{brcount}</b></span>) will begin assembling in the background.
-        <br /> <br />
-        Depending on the number of subjects and server load, this can be a lengthy operation
-        (15min+) and the resulting file can be several gigabytes in size.
-
-        <br /> <br />When the file is ready a download link will be e-mailed to <b>{props.email}</b>.
-
-      </p>
-      {/* <Row className="d-flex flex-nowrap flex-row align-items-center justify-content-center" style="font-size:95%;">
-        <Col>Please confirm this genotype data request</Col>
-</Row> */}
-      {/*  button="Request"
-        <p><br />
-        The following datasets are restricted. Please enter access codes for each dataset or
-        press the <b>Request Access</b> button below to request access to them.
-        </p>
-        <Row className="form-group">
-             <div className="col-5 align-self-center"> </div>
-             <div className="col-5 align-self-center"> Access code  </div>
-        </Row>
-        { datasets.map( (dset)=>
-              <Row className="form-group" style="font-size:90%;font-weight:bold;" key={dset}>
-                <Col xs="5" className="align-self-center">{dset}</Col>
-                <Col xs="4" className="align-self-center"><Input type="text" name="name" /> </Col>
-                <Col xs="3" className="align-self-center">
-                       <Button className="btn-primary">Unlock</Button> </Col>
-              </Row>
-        ) }
-        <Row className="form-group justify-content-left ">
-          If you are requesting access, please enter a brief justification below,
-          to be sent along with your request.
-          <textarea style={{ width:"100%" }} >  </textarea>
-        </Row>
-      */}
-
-     </DlgModal>
-)
+  return <DlgModal isOpen={isOpen} toggle={()=>{if (!busy) toggle()}} title="Request genotype data"
+    button={job ? null : 'Request'} buttonClose={job ? 'Close' : 'Cancel'}
+    onShow={()=>{setJob('');setError('')}} buttonEnable={()=>products.length>0 && !busy} onSubmit={request}>
+    {job ? <p role="status">Request accepted. <a href={'#/genotype/'+job}>View job {job}</a>.
+      A download link will be emailed to {email}.</p> :
+      <fieldset disabled={busy}>
+        <legend>{donors.length} selected donors</legend>
+        <p>Available donors will be included. The download lists omissions and their reasons.</p>
+        {choices.map(([value,label])=><label className="d-block" key={value}>
+          <input type="checkbox" checked={products.includes(value)} onChange={e=>setProducts(
+            e.currentTarget.checked ? [...products,value] : products.filter(p=>p!==value))}/> {label}</label>)}
+        {imputed && <fieldset>
+          <legend>Imputed variant filters</legend>
+          <label>Measure MAF in <select value={population} onChange={e=>setPopulation(e.currentTarget.value)}>
+            <option value="source">Source release</option><option value="selected">My delivered donors</option>
+          </select></label>
+          <label className="d-block">Minimum MAF (%) <input type="number" min="0" max="50" step="any" required
+            value={percent} onInput={e=>setPercent(e.currentTarget.value)}/> ({Number(percent)/100} as a fraction)</label>
+          <p>The source release uses a fixed roster. In ten diploid donors with complete dosage,
+            1% corresponds to 0.2 minor-allele copies.</p>
+          <label>Minimum combined R2 <input type="number" min="0.3" max="1" step="any" required
+            value={r2} onInput={e=>setR2(e.currentTarget.value)}/></label>
+          <p>Weighted across batches represented in your download. The sensitivity setting is 0.4.</p>
+          <label><input type="checkbox" checked={guard} onChange={e=>setGuard(e.currentTarget.checked)}/>
+            Include guard-flagged variants</label>
+          <p>A contributing batch flags a variant at R2 below 0.3 with at least ten expected minor-allele
+            copies in that source batch. The release requires combined R2 of at least 0.3 and five expected copies.</p>
+        </fieldset>}
+        {error && <p role="alert">{error}</p>}
+      </fieldset>}
+  </DlgModal>
 }

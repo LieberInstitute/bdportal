@@ -1,0 +1,94 @@
+const { randomUUID } = require('node:crypto')
+const path = require('node:path')
+const express = require('express')
+const jwt = require('jsonwebtoken')
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const products = ['vcf','bcf','pgen','typed','idat']
+function reject(status, message) {
+  throw Object.assign(new Error(message), { status })
+}
+
+function specification(body, config) {
+  const {brnums, mafPopulation, mafMin, combinedR2Min, allowGuarded, requestKey} = body
+  if (!Array.isArray(brnums) || !brnums.length || brnums.length > config.maxDonors ||
+      !brnums.every(br => typeof br === 'string' && /^Br[0-9]{3,4}$/.test(br)))
+    reject(400, 'Invalid donor list or request size.')
+  if (typeof requestKey!=='string' || !uuid.test(requestKey) || !Array.isArray(body.products) || !body.products.length ||
+      !body.products.every(p => products.includes(p) && config.products.includes(p)))
+    reject(400, 'Invalid request key or unavailable product.')
+  const imputed=body.products.some(p=>['vcf','bcf','pgen'].includes(p))
+  if (imputed && (!['source','selected'].includes(mafPopulation) || !Number.isFinite(mafMin) ||
+      mafMin < 0 || mafMin > .5 || !Number.isFinite(combinedR2Min) ||
+      combinedR2Min < .3 || combinedR2Min > 1 || typeof allowGuarded !== 'boolean'))
+    reject(400, 'Invalid MAF population, MAF threshold, R2 threshold, or guard choice.')
+  if (!imputed && [mafPopulation,mafMin,combinedR2Min,allowGuarded].some(v=>v !== undefined))
+    reject(400,'Imputation filters apply only to imputed products.')
+  return { brnums: [...new Set(brnums.map(br => 'Br'+br.slice(2).padStart(4,'0')))].sort(),
+    products: [...new Set(body.products)].sort(), mafPopulation, mafMin, combinedR2Min,
+    allowGuarded, release: config.releaseHash }
+}
+
+async function permitted(query, login, mode) {
+  if (mode === 'login') return true
+  if (mode !== 'explicit') throw new Error('Invalid genotype permission mode')
+  return (await query('select 1 from genotype_download_permission where login=$1',[login])).rowCount === 1
+}
+
+function routes({query, config, secret}) {
+  const router = express.Router()
+  router.use(async (req,res,next) => {
+    try {
+      req.login = jwt.verify(req.body?.tok,secret)
+      if (typeof req.login !== 'string' || !req.login) throw new Error()
+    } catch { return res.status(403).json({message:'Portal login required.'}) }
+    try {
+      if (!config) reject(503, 'Genotype release is not configured.')
+      if (!await permitted(query,req.login,config.permission)) reject(403,'Genotype download permission required.')
+      next()
+    } catch (e) { next(e) }
+  })
+  router.post('/',async (req,res,next) => {
+    try {
+      const spec = specification(req.body,config)
+      // job and access record commit together; concurrent retries log only once
+      const inserted = await query(`with j as (
+        insert into genotype_job(id,login,request_key,spec) values($1,$2,$3,$4)
+        on conflict(login,request_key) do nothing returning id,login,spec
+      ), audit as (
+        insert into userlog(login,activity,dtype,reqtext)
+        select login,'req_geno','genotype',jsonb_build_object('job',id,'request',spec)::text from j
+      ) select id from j`,[randomUUID(),req.login,req.body.requestKey,spec])
+      let id = inserted.rows[0]?.id
+      if (!id) {
+        const existing = await query('select id,spec=$3::jsonb as matches from genotype_job where login=$1 and request_key=$2',
+          [req.login,req.body.requestKey,spec])
+        if (!existing.rows[0]?.matches) reject(409,'Request key already used for different settings.')
+        id=existing.rows[0].id
+      }
+      res.status(202).json({id})
+    } catch (e) { next(e) }
+  })
+  router.post('/:id/:action',async (req,res,next) => {
+    try {
+      const {id,action}=req.params
+      if (!uuid.test(id) || !['status','download'].includes(action)) reject(404,'Unknown request.')
+      const result=await query(`select state,detail,expires_at <= now() as expired from genotype_job
+        where login=$1 and id=$2`,[req.login,id])
+      const job=result.rows[0]
+      if (!job) reject(404,'Unknown request.')
+      if (job.expired || job.state === 'expired') reject(410,'Request expired.')
+      if (action === 'status') return res.json({id,state:job.state,message:job.detail})
+      if (job.state !== 'ready') reject(409,'Download is not ready.')
+      res.set('Cache-Control','private, no-store')
+      res.download(path.join(config.spool,id,'download.tar'), 'genotypes-'+id+'.tar')
+    } catch (e) { next(e) }
+  })
+  router.use((e,req,res,next) => {
+    if (res.headersSent) return next(e)
+    if (!e.status) console.error('genotype request failed:',e.message)
+    res.status(e.status || 500).json({message:e.status ? e.message : 'Genotype request failed.'})
+  })
+  return router
+}
+module.exports={routes,permitted,products}

@@ -39,14 +39,6 @@ function BrSetButtons({ numbr, show, browse, brSet, getBrowseTable, login } ) {
     navigateTo('brsel', 'browse')
   }
 
-  const refData=useRef({ lastgtReqSet: 0 }) //just the total guarding for now
-  const m=refData.current
-
-  function getBrCount() {
-    const brset=brSet?brSet:dtBrXsel;
-    return brset.size;
-  }
-
   function getBrNumSet() {
     const brset=brSet?brSet:dtBrXsel
     const barr=[]
@@ -57,34 +49,11 @@ function BrSetButtons({ numbr, show, browse, brSet, getBrowseTable, login } ) {
     return barr
   }
 
-  //useEffect( ()=> {
-  //  if (login.length>0)
-  //     $('#btnGtReq').prop("disabled",false);
-  //})
-
   if (!show || numbr<1) return null;
-  // style={ browse ? null : { display: "none" } }
-
-  // data={getBrSelData([0,1,2], brSet)}
-
-  function submitGenoRequest() {
-    //console.log("submit request with brlist=", brarr)
-      //$('#btnGtReq').prop("disabled",true);
-      const brarr=getBrNumSet()
-      m.lastgtReqSet=brarr.length
-      reqGenotypes(brarr) /*.then( (t)=>{
-           console.log(" reqGenotypes() task started:", t)
-         });*/
-    //logAction('req_geno', [4,3,1,2], brarr.join(','))
-    //mwMail("geo.pertea@gmail.com", "here get the list", brarr.slice(0,4))
-    return true;
-  }
-
 
   const reqgenotip = login.length==0 ? plzlog : "Request genotype data for current selection";
   const exporttip = login.length==0 ? plzlog : "Export CSV table with selected brains info";
-  const reqGenoDisable=(login.length==0 || m.lastgtReqSet===numbr)
-  //console.log("~~~ rendering buttons with numbr", numbr, "   lastnumbr", m.lastgtReqSet)
+  const reqGenoDisable=(login.length==0)
   return (<Col>
    <Row id="brsetbtns" className="d-flex flex-nowrap align-items-center justify-content-between mt-2">
     <Col className="col-auto m-0">
@@ -104,7 +73,7 @@ function BrSetButtons({ numbr, show, browse, brSet, getBrowseTable, login } ) {
         <Button id="btnGtReq" className="btn-light btn-sm app-btn" disabled={reqGenoDisable} onClick={toggleReqGeno}
            data-toggle="tooltip" title={`${reqgenotip}`} >Request Genotypes</Button>
      </Col>
-     <DlgReqGeno getData={getBrCount}  email={`${login}@libd.org`} onSubmit={submitGenoRequest} isOpen={isReqGeno} toggle={toggleReqGeno} />
+     <DlgReqGeno getDonors={getBrNumSet}  email={`${login}@libd.org`} submit={reqGenotypes} isOpen={isReqGeno} toggle={toggleReqGeno} />
    </Row>
    <Row className="d-flex justify-content-center mt-2">
      { browse ?  <span class="red-info-text br-set-info"> &nbsp; </span>
