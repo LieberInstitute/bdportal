@@ -13,7 +13,7 @@ import {
   getFilterNames, saveStaticDataFile, arraySMerge} from '../../comp/RDataCtx'
 
 import { FltMList } from '../../comp/FltMList'
-import { Row, Col, Button, Label, Input, CustomInput } from 'reactstrap'
+import { Button } from 'reactstrap'
 import { ToastBox } from '../../comp/ToastBox'
 import RSelSummary from '../../comp/RSelSummary'
 import AgeDualPanel from '../../comp/AgeDualPanel'
@@ -65,27 +65,22 @@ function DSetInfo ( { dix } ) {
   //dt.html(`${refhtml}${degbtn}`);
   //dt.show()
   //console.log(" ~~~~ rendering DSetInfo with dix =", dix,  showInfo)
-  return (<div id="dset-info-content" style={ { display: showInfo ? 'block' : 'none' }}>
-   <div class="dsi-main">
-     <span class="dsetname"><i>{dsname}</i></span>
-     <span dangerouslySetInnerHTML={ {__html: refhtml}} />
-   </div>
-   <div class="dsi-rside">
-   <div class="dsi-rstack" style={ {visibility : (ueqtl || ude) ? 'visible' : 'hidden' } }>
-    {ueqtl && <span title="eQTL browser"><a href={`${ueqtl}`} rel="noreferrer" target="_blank">eQTLs</a></span>}
-    { (ueqtl && ude) && <span>&nbsp;&nbsp;</span> }
-    {ude && <span title="Differential Expression results"><a href={`${ude}`} rel="noreferrer" target="_blank">DE</a></span>}
-   </div>
-   <div class="dsi-rstack" style={ {visibility : (udev) ? 'visible' : 'hidden' } }>
-    {udev && <span title="Developmental plots"><a href={`${udev}`} rel="noreferrer" target="_blank">Devel.</a></span>}
-   </div>
-   <div class="dsi-rstack" style={ {visibility : degdl ? 'visible' : 'hidden' } }>
-     <Button id="degdlBtn" title="Download degradation matrix for this dataset"
-           className="btn-sm app-btn app-btn-deg"
-           onClick={ () => onDegClick(degdl) }> Deg. data </Button>
-     </div>
-   </div>
-  </div>)
+  if (!showInfo) return null
+  return (
+    <div class="dataset-info">
+      <div>
+        <span class="dsetname">{dsname}</span>
+        <span dangerouslySetInnerHTML={{__html: refhtml}} />
+      </div>
+      {(ueqtl || ude || udev || degdl) && <div class="dataset-info-links">
+        {ueqtl && <a href={ueqtl} rel="noreferrer" target="_blank">eQTLs</a>}
+        {ude && <a href={ude} rel="noreferrer" target="_blank">Differential expression</a>}
+        {udev && <a href={udev} rel="noreferrer" target="_blank">Developmental plots</a>}
+        {degdl && <Button id="degdlBtn" className="btn-sm app-btn" onClick={() => onDegClick(degdl)}>Degradation data</Button>}
+      </div>}
+    </div>
+  )
+
 }
 
 const RnaSelect = ({ style }) => {
@@ -94,7 +89,6 @@ const RnaSelect = ({ style }) => {
 
   const [, forceUpdate] = useReducer((x) => x + 1, 0);
   const [clearCounter, setClearCounter] = useState(0)
-  const [showHelp, setShowHelp] = useState(true)
 
   const [dsetInfo, setDsetInfo] = useState(0) //selected dset index (1-based, set to 0 if none OR multi selected)
 
@@ -301,81 +295,42 @@ const RnaSelect = ({ style }) => {
 
    //TODO: in RelSummary check props.selsheet to display Export/Explore buttons
 
-  //console.log("  ~~~~~~~~~~~ RnaSelect page rendering! with sx fset =",getFilterSet('sex'), "  key =", sxkey)
-  return (<div class="col-12 d-flex flex-nowrap flex-column">
-    <Row className="pt-0 mt-0 pb-0 mb-0 justify-content-center flex-nowrap">
-      <Col xs="2" className="d-flex flex-column m-0 p-0 pl-1 ml-1 colDemo align-self-stretch justify-content-center">
-        <Row className="d-flex position-relative mb-0 pb-0 pl-0 justify-content-start align-self-stretch">
-          <Col xs="7" className="d-flex justify-content-start align-items-center pl-0">
-            <Button outline color="danger" className="btn-sm align-self-center ml-1" onClick={resetFilters}
-              data-toggle="tooltip" title="Clear all selections"
-              style="line-height:80%;font-size:80%;">Clear</Button>
-          </Col>
-          <Col className="d-flex m-0 p-0 ml-0 align-self-start position-relative" style="height:32px;">
-            <Row className="d-flex justify-content-start align-items-center w-100">
-              {/*<Button className="btn-sm btn-light align-self-center app-btn-help ml-4" onClick={() => setShowHelp(!showHelp)}
-                data-toggle="tooltip" title="Toggle help text display">?</Button> */}
-              {showHelp ? <div id="help-msg" class="app-help-panel align-self-center">
-              <span style="color:#777;">Counts reflect the number of RNAseq experiments (samples) for each category.</span>
-              <br />
-              <span class="info-tx-apply">Apply</span> selections in the category panels below
-              to access sample data.
-              </div> : null}
-            </Row>
+  return (
+    <div class="selection-grid rna-select">
+      <section class="selection-filters" aria-label="Demographic filters">
+        <div class="selection-toolbar">
+          <Button outline color="danger" className="btn-sm" onClick={resetFilters}
+            title="Clear all selections">Clear</Button>
+          <span>Counts are RNA-seq samples</span>
+        </div>
+        <FltMList key={`dx${clearCounter}_${m.updList.dx}`} id="dx" width="100%" height="8.6rem"
+          data={dta.dx} filter={getFilterSet} onApply={applyFilter} updateFilter />
+        <FltMList key={`sx${clearCounter}_${m.updList.sex}`} id="sex" type="htoggle" width="100%"
+          data={dta.sex} filter={getFilterSet} onApply={applyFilter} updateFilter />
+        <AgeDualPanel key={`age${clearCounter}_${m.updList.age}`} width="100%" onAgeSelection={onAgeSelection} />
+        <FltMList key={`race${clearCounter}_${m.updList.race}`} id="race" width="100%" height="5.5rem"
+          data={dta.race} filter={getFilterSet} onApply={applyFilter} updateFilter />
+      </section>
 
-          </Col>
-        </Row>
-      </Col>
-      <Col className="pl-0 pt-0 mt-1 align-self-start top-info-panel">
-        <div id="dset-info"> <DSetInfo dix={dsetInfo} /> </div>
-      </Col>
-      <Col xs="4" className="d-flex flex-fill" style="z-index:-1;">
-      <Row className="m-0 p-0 mr-1 pr-1 d-flex justify-content-start"> </Row>
-      </Col>
-    </Row>
-    <Row className="flex-grow-1 pt-0 mt-0 justify-content-center flex-nowrap">
-      <Col xs="3" className="colDemo" >
-        <Col className="d-flex flex-column col-vscroll"  >
-          <Row className="d-flex justify-content-start">
-            <FltMList key={`dx${clearCounter}_${m.updList['dx']}`} id="dx" width="15em" height="6.9em" data={dta.dx} filter={getFilterSet} onApply={applyFilter} updateFilter />
-          </Row>
-          <Row className="d-flex justify-content-start">
-            <FltMList key={`sx${clearCounter}_${m.updList['sex']}`} id="sex" type="htoggle" width="15em" data={dta.sex} filter={getFilterSet} onApply={applyFilter} updateFilter />
-          </Row>
-          <AgeDualPanel key={`age${clearCounter}_${m.updList['age']}`} width="15em" onAgeSelection={onAgeSelection} />
-          <Row className="d-flex justify-content-start" style="margin-top:2px;">
-            <FltMList key={`race${clearCounter}_${m.updList['race']}`} id="race" width="15em" height="5.5rem" data={dta.race} filter={getFilterSet} onApply={applyFilter} updateFilter />
-          </Row>
-        </Col>
-      </Col>
-      {/*  middle column -- datasets, regions, protocols */}
-      <Col className="pt-0 mt-0 align-self-start" style="max-width:26rem">
-        <Row className="mt-0 pt-0">
-          <Col className="pt-0 mt-0">
-            <Row className="pt-0 mt-0">
-              <FltMList key={`ds${clearCounter}_${m.updList['dset']}`} id="dset" height="11em" width="25em" type="faketoggle" nocollapse class="fl-inset lg-sq"
-                data={dta.dset} filter={getFilterSet} onApply={applyFilter} updateFilter onClickItem={onDatasetClick} />
-            </Row>
-            <Row className="d-flex justify-content-start flex-nowrap">
-              <Col className="p-0 m-0" style="max-width:15.2em;">
-                <FltMList key={`reg${clearCounter}_${m.updList['reg']}`} id="reg" width="14rem" height="18rem" data={dta.reg} filter={getFilterSet} onApply={applyFilter} updateFilter />
-              </Col>
-              <Col className="p-0 m-0">
-                <FltMList key={`prot${clearCounter}_${m.updList['proto']}`} id="proto" type="toggle" nobars width="11.6em" data={dta.proto} filter={getFilterSet} onApply={applyFilter} updateFilter />
-              </Col>
-            </Row>
-          </Col>
-        </Row>
-      </Col>
-      {/* -- right column: RSelSummary  -- */}
-      <Col xs="4" className="d-flex flex-fill" >
-        <Row className="pt-0 mt-0 d-flex flex-fill flex-grow-1 justify-content-center align-items-start">
-          <RSelSummary brloaded={brloaded} onBrList={onBrListLoad} selsheet={selectionSheet} />
-        </Row>
-      </Col>
+      <section class="rna-dataset-filters" aria-label="RNA-seq sample filters">
+        <FltMList key={`ds${clearCounter}_${m.updList.dset}`} id="dset" height="11em" width="100%"
+          type="faketoggle" nocollapse class="fl-inset"
+          data={dta.dset} filter={getFilterSet} onApply={applyFilter} updateFilter onClickItem={onDatasetClick} />
+        <DSetInfo dix={dsetInfo} />
+        <div class="rna-sample-filters">
+          <FltMList key={`reg${clearCounter}_${m.updList.reg}`} id="reg" width="100%" height="18rem"
+            data={dta.reg} filter={getFilterSet} onApply={applyFilter} updateFilter />
+          <FltMList key={`prot${clearCounter}_${m.updList.proto}`} id="proto" type="toggle" nobars width="100%"
+            data={dta.proto} filter={getFilterSet} onApply={applyFilter} updateFilter />
+        </div>
+      </section>
+
+      <aside class="selection-summary" aria-label="Selection summary">
+        <RSelSummary brloaded={brloaded} onBrList={onBrListLoad} selsheet={selectionSheet} />
+      </aside>
       <ToastBox id="dsMultiWarn" title="Warning" text="Batch effect should be considered when selecting samples from multiple datasets." />
-    </Row>
-  </div>)
+    </div>
+  )
 }
 
 export default RnaSelect;

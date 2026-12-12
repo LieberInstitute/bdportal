@@ -199,12 +199,10 @@ export function hrefTo(page, tab) {
 
 export function Header({ page, tab }) {
   navDDsetup()
-  const pageNav = navRoutes[page] || (page === 'genotype'
-    ? [0, 'Genotype request']
-    : navRoutes[navRoutes.default])
-  const tabs = pageNav.slice(2)
+  const section = page === 'genotype' || Array.isArray(navRoutes[page]) ? page : navRoutes.default
+  const [, title, ...tabs] = navRoutes[section] || [0, 'Genotype request']
   const currentTab = tab || tabs[0]?.[0]
-  const guide = `${APP_BASE_URL}bdportal.readme.html${tabs.length ? `#${page}-${currentTab}` : ''}`
+  const guide = `${APP_BASE_URL}bdportal.readme.html${tabs.length ? `#${section}-${currentTab}` : ''}`
 
   return (
     <header class="navheader noselect">
@@ -215,18 +213,18 @@ export function Header({ page, tab }) {
 
       <nav class="nav-sections" aria-label="Portal navigation">
         <UncontrolledDropdown className="ddtsel">
-          <DropdownToggle className="navdbtsel" caret>{pageNav[1]}</DropdownToggle>
+          <DropdownToggle className="navdbtsel" caret>{title}</DropdownToggle>
           <DropdownMenu className="navddlst">
             {navDropDown.map(([id, order, title]) => (
               <DropdownItem key={id} tag="a" href={`${APP_BASE_URL}#/${id}`}
-                disabled={order > 2} aria-current={id === page ? 'true' : undefined}>
+                disabled={order > 2} aria-current={id === section ? 'true' : undefined}>
                 {title}
               </DropdownItem>
             ))}
           </DropdownMenu>
         </UncontrolledDropdown>
         {tabs.map(([id, title]) => (
-          <a key={id} class="navtab" href={hrefTo(page, id)}
+          <a key={id} class="navtab" href={hrefTo(section, id)}
             aria-current={id === currentTab ? 'page' : undefined}>{title}</a>
         ))}
       </nav>

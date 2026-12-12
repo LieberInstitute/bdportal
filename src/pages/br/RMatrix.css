@@ -1,79 +1,38 @@
-.matrixCol {
-  min-width: 24rem !important;
-  max-width: 24rem !important;
-}
-
 .matrixWrap {
-  margin-top:-64px;
-  justify-content: space-around;
-  min-width: 22rem;
-  /* border:1px solid yellowgreen;*/
+  min-width: 0;
 }
 
-.matrixWrap .mxTitleBox {
-  /* make sure this is bigger than your largest
-   expected header name slanted at 45 degrees
-   i.e. sqrt(2) * length of text */
-   position:relative;
-   top:2.2rem;
-   width:9rem;
-   text-align:left;
-   margin-left: 0;
-   padding-left: 0;
-   /* flex-basis: 4rem;
-   border: 1px solid red; */
+.matrix-scroll {
+  position: relative;
+  overflow-x: auto;
+  /* reserve room for the angled data type headings */
+  padding: 5.25rem 3.5rem 0 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bd-line-2) transparent;
 }
 
-.rg-tooltip {
-  display:none;
-  position:absolute;
-  border-radius:4px;
+.matrix-brain {
+  position: absolute;
+  top: 0;
+  left: 0.35rem;
+  width: 4.25rem;
 }
 
-.mxTitleBox h5 {
-  font-size: 110%;
-  font-weight:normal;
-  color: #d8a;
-}
-
-.mxImgBox {
-  padding-top:0;
-  position:relative;
-  top:0;
-  left:-30px;
-  display:block;
-  height:70px;
-  background:transparent;
-}
-.mxImgBox img {
-  position:absolute;
-  top:8px;
-  left:0;
-  margin:0;
-}
 .matrixWrap .mxApply {
-   /* border: 1px solid green; */
-   position:relative;
-   margin-top:18px;
-   text-align:center;
-   height:20px;
-   width:32px;
+  position: absolute;
+  top: 3.65rem;
+  left: 0.55rem;
 }
+
 .mxApply .lg-apply {
-    position: absolute;
-    margin-top: 12px;
-    margin-left:2px;
-    padding:2px 4px 1px;
-    height:23px !important;
-    width:64px;
+  padding: 2px 8px;
 }
 
 #rxMatrix {
-    text-align: left;
-    margin-top: 2rem;
-    padding-right: 0.2em;
-    border-collapse: collapse;
-   }
+  margin: 0 auto;
+  text-align: left;
+  border-collapse: collapse;
+}
 
    #rxMatrix th {
      font-size: var(--bd-fs-sm);
@@ -222,13 +181,16 @@
      border-top: none;
    }
 
-   .mx-info-box {
-    position:relative;
-    margin-left:-2rem;
-    width:28rem;
-    text-align: center;
-    padding:6px;
-    font-size: var(--bd-fs-sm);
-    color: var(--bd-ink-3);
-    /* visibility:hidden; */
-  }
+.mx-info-box {
+  margin: 0.5rem 0 0;
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
+}
+
+.matrix-toast {
+  position: fixed;
+  z-index: 110;
+  top: 5.5rem;
+  right: 0.75rem;
+  max-width: calc(100% - 1.5rem);
+}

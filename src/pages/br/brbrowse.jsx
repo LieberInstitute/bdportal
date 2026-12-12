@@ -2,8 +2,7 @@ import $ from 'jquery';
 import { h } from 'preact';
 import {useEffect, useState, useReducer, useRef} from "preact/hooks";
 import './style.css';
-import {DropdownMenu, DropdownToggle, DropdownItem, UncontrolledDropdown,
-	Row, Col, Input, Button, Label, CustomInput} from 'reactstrap';
+import {CustomInput} from 'reactstrap';
 import axios from 'axios'
 import {rGlobs, changeXType, RDataProvider, dtaNames, dtFilters,
 	dtaBrains, dtBrXsel, updateBrCountsFromBrSet, dtBrCounts, dtaBrIdx, br2Smp,
@@ -271,8 +270,8 @@ const BrTable = ( props ) => {
 						cl="app-sticky-top-l";
 						st=stickyStyle(i)
 				 }
-				 return ((i===lastStickyCol) ? <td key={`h${i}`} class={`${cl} br-dx`} style={st}> <span>{e}</span></td>
-						: <td key={`h${i}`} class={cl} style={st}> {e} </td>)
+				 return ((i===lastStickyCol) ? <th key={`h${i}`} scope="col" class={`${cl} br-dx`} style={st}>{e}</th>
+						: <th key={`h${i}`} scope="col" class={cl} style={st}>{e}</th>)
 		 } ) )
 	 }
 
@@ -301,33 +300,21 @@ const BrTable = ( props ) => {
 		m.filteredBrSetVersion=props.brSetVersion
 	}
   const tblhdr=[...getBaseCols(props.showGuids, props.showGenotyped), ...cntcols]
-	//<Col className="d-flex flex-row-reverse align-items-start justify-content-start m-0 p-0 overflow-auto"
-	let wstyle=null
-	const byRegion=props.byRegion
-	if (byRegion && props.calcMaxWidth) {
-		const maxw=props.calcMaxWidth();
-		 //console.log("   setting max-width to: ", maxw)
-		 if (maxw>0)
-		   wstyle=`max-width:${maxw}px;`
-	}
-  const tbclass=byRegion ? "brtbl bregxt flex-shrink-1" : "brtbl flex-shrink-1"
 
-	// console.log(" >>>> ~~~~ rendering BrTable with tblrows:", tblrows);
-	return (<Col id="br-tbl-rx-col" className="d-flex flex-row flex-shrink-1 align-items-start justify-content-start m-0 p-0 overflow-auto"
-	           style={wstyle}>
-	 <table class={tbclass}><thead>
-		<tr key="t0">
-      { renderHeader(tblhdr) }
-		</tr>
-		</thead><tbody>
-		  { tblrows.map( (rd, i)=> renderRow(i, rd, byRegion))  }
-    </tbody></table>
-		</Col>);
+  const tbclass = props.byRegion ? 'brtbl bregxt' : 'brtbl'
+  return (
+    <div id="br-tbl-rx-col" tabIndex={0} aria-label="Subject table">
+      <table class={tbclass}>
+        <thead><tr>{renderHeader(tblhdr)}</tr></thead>
+        <tbody>{tblrows.map((rd, i) => renderRow(i, rd, props.byRegion))}</tbody>
+      </table>
+    </div>
+  )
+
 }
 // ------------------- page content starts here
 const BrBrowse = ( ) => {
      const refData=useRef( {
-         tblkey:1,
 				 showXType: new Array(xtcols.length).fill(true),
 				 reqXType: new Set(),
 				 brSet:null,
@@ -336,41 +323,24 @@ const BrBrowse = ( ) => {
 				 tblCols:[], //as built by prepTable()
 				 tblRows:[], //as built by prepTable()
 				 // --- cache
-         cache: { brnum:0, byRegion:false, r_data: [null, null], fltXT: new Set(), fltByRegion:false },
-			   relWidth:0
+         cache: { brnum:0, byRegion:false, r_data: [null, null], fltXT: new Set(), fltByRegion:false }
 		 })
      //const [winWidth, setwinWidth]=useState(0)
 		 const m=refData.current;
-     const [tbl, setTable]=useState(0); // 0 = no table being shown or requested
 		 const [byRegion, setByRegion]=useState(false)
 		 const [showGuids, setShowGuids]=useState(false)
 		 const [showGenotyped, setShowGenotyped]=useState(false)
 		 const [, forceUpdate] = useReducer((x) => x + 1, 0);
 		 //const [brSet, setBrSet] = useState(null)
 
-		 function toggleByRegion() {
-			  if (!byRegion) {
-           m.relWidth=$('#relSumBox').width()
-					 //console.log(" relwdith: ", m.relwidth)
-				}
-       //m.tblkey++;
-			 const newV=!byRegion;
-			 [m.tblCols, m.tblRows]=prepTable(newV, m.cache)
-			 setByRegion( newV )
-		 }
 
-    function calcMaxXRwidth() {
-			return (window.innerWidth - m.relWidth-74);
-		}
-
-    function onBtnClick(e) {
-       const id=e.target.id;
-		   switch (id) {
-			   case "b1": setTable(1);
-			           break;
-		  	 default:
-		 }
-	 }
+    function toggleByRegion() {
+      const next = !byRegion
+      const [cols, rows] = prepTable(next, m.cache)
+      m.tblCols = cols
+      m.tblRows = rows
+      setByRegion(next)
+    }
 
 	 function prepBrSet() {
      let cached=false;
@@ -507,119 +477,59 @@ const BrBrowse = ( ) => {
     }
 	 }, []);
 
-  useEffect(()=> {
-    function debounce(fn, ms) {
-      let timer
-      return () => {
-        clearTimeout(timer)
-        timer = setTimeout( () => {
-          timer = null
-          fn.apply(this, arguments)
-        }, ms)
-      };
-    }
-    const debouncedHandleResize= debounce( ()=> {
-       if (byRegion) {
-           m.relWidth=$('#relSumBox').width()
-					 const maxw=calcMaxXRwidth()
-					 //console.log(" ..... setting max width of xtreg col to", maxw)
-					 $('#br-tbl-rx-col').css({'max-width': `${maxw}px`})
-					 //const maxw=window.innerWidth - m.relwidth-78;
-           //setwinWidth(window.innerWidth) //force update
-       }
-     }, 300 )
-     window.addEventListener('resize', debouncedHandleResize)
-     return ()=>{ //clean-up code
-         window.removeEventListener('resize', debouncedHandleResize)
-     }
+  if (!anyActiveFilters(true)) {
+    return <p class="browse-empty">Apply a filter in <b>Select</b> to browse subjects.</p>
+  }
 
-  })
+  prepBrSet()
+  const guidCount = countGuidBrains(m.brSet)
+  const genotypeCount = Array.from(m.brSet || []).filter(isGenotyped).length
+  return (
+    <div class="br-browse">
+      <section class="browse-results" aria-label="Selected subjects">
+        <div class="br-toolbar">
+          <span class="br-toolbar-count"><b>{m.brSet.size}</b> subjects</span>
+          <div class="br-toolbar-options">
+            <CustomInput type="checkbox" id="ckShowGenotyped"
+              label={<>Genotyped <span class="br-toolbar-n">({genotypeCount})</span></>}
+              onChange={() => setShowGenotyped(!showGenotyped)} checked={showGenotyped} />
+            <CustomInput type="checkbox" id="ckShowGuids"
+              label={<>GUIDs <span class="br-toolbar-n">({guidCount})</span></>}
+              onChange={() => setShowGuids(!showGuids)} checked={showGuids} />
+            <CustomInput type="checkbox" id="ckByRegion" label="Counts by brain region"
+              onChange={toggleByRegion} checked={byRegion} />
+          </div>
+        </div>
+        <BrTable key={byRegion ? 'region' : 'total'} byRegion={byRegion}
+          tblCols={m.tblCols} tblRows={m.tblRows} brSet={m.brSet}
+          brSetVersion={m.brSetVersion} showXType={m.showXType}
+          showGuids={showGuids} showGenotyped={showGenotyped} />
+      </section>
 
-
-   if (!anyActiveFilters(true)) {
-		 return (<div class="col-12 d-flex flex-column">
-			 <Row className="pt-3 d-flex flex-nowrap flex-row align-items-center justify-content-center">
-			   <Col><div style="color:#d23;line-height:200%;font-size:100%;">
-          <span>Please make a selection in the <b>Select</b> tab</span>
-         </div>
-				 </Col>
-		 </Row></div>)
-	 }
-
-	prepBrSet() //this might rebuild m.brSet
-	const guidCount=countGuidBrains(m.brSet)
-	const genotypeCount=Array.from(m.brSet || []).filter(isGenotyped).length
-  //console.log(" ~~~~~~~~~ rendering BrBrowse() m.reqXType =", m.reqXType, " .. and m.brSet: ", m.brSet);
-  return (<div class="br-browse col-12 pl-0 d-flex flex-column">
-	   {/*<Row className="pt-1">
-			 &nbsp;
-		   <Button id="b1" style="line-height:90%" onClick={onBtnClick}>Brain table</Button>
-		 </Row>*/}
-		 <Row id="brTblContainer" className="d-flex flex-grow-1 pt-0 mt-0 mr-0 pr-0 justify-content-center flex-nowrap">
-		  {/* <Col className="d-flex mr-0 pr-0 flex-grow-1 align-self-stretch" > */}
-			  <Col className="d-flex flex-column align-items-stretch justify-content-end mb-1 pl-1">
-					<Row className="br-toolbar d-flex flex-row justify-content-between align-items-center m-1 pt-1">
-					<span class="br-toolbar-count"><b>{m.brSet ? m.brSet.size : 0}</b> subjects</span>
-					<div class="br-toolbar-options d-flex flex-row flex-wrap align-items-center">
-					<div className="ckbox-label mr-3" data-toggle="tooltip" data-placement="left" title="Show genotype availability for each subject">
-						<CustomInput type="checkbox" id="ckShowGenotyped" aria-label="Show genotyped status" onChange={() => setShowGenotyped(!showGenotyped)} checked={showGenotyped} />
-						Genotyped <span class="br-toolbar-n">({genotypeCount})</span>
-					</div>
-					<div className="ckbox-label mr-3" data-toggle="tooltip" data-placement="left" title="Show the NDA pseudo-GUID column" >
-						 <CustomInput type="checkbox" id="ckShowGuids" onClick={() => setShowGuids(!showGuids)} checked={showGuids} />
-								 GUIDs <span class="br-toolbar-n">({guidCount})</span>
-					</div>
-					<div className="ckbox-label" data-toggle="tooltip" data-placement="left" title="Split the sample counts by brain region" >
-      					 <CustomInput type="checkbox" id="ckByRegion" onClick={toggleByRegion} checked={byRegion} />
-								 Counts by brain region
-  		  		  </div>
-					</div>
-					</Row>
-					{/* <Row className="m-1 pt-1 h-100"> */}
-						<BrTable key={`${m.tblkey}-${byRegion ? 'region' : 'total'}`}
-						       tnum={tbl} byRegion={byRegion} tblCols={m.tblCols} tblRows={m.tblRows} brSet={m.brSet}
-						       brSetVersion={m.brSetVersion} showXType={m.showXType} showGuids={showGuids} showGenotyped={showGenotyped} calcMaxWidth={calcMaxXRwidth} />
-			</Col>
-			<Col className="d-flex flex-column align-items-start">
-			  <Row id="rowFltCtl" className="pl-2 pr-0 pt-1 mt-2 mb-0 d-flex justify-content-start align-items-start"
-				           >
-					<Col className="d-flex flex-column text-align-center justify-content-center align-items-center col-auto">
-					   <span class="br-xck-caption align-self-start"><br />Keep sample counts for:</span>
-							{ xtcols.map( (xn, xt)=>
-							<div key={`ckXt${xt}`} class="ml-1 row d-flex align-self-center flex-row xt-ckbox">
-						    <div className="ckbox-label" data-toggle="tooltip" data-placement="left" title="" >
-								<span class='ckbox-br-xt'>
-								   <span class="xt-swatch" style={ { backgroundColor: xtcolors[xt] }}> </span>
-									 {xn}
-								</span>
-							   <CustomInput type="checkbox" id={`ckXt${xt}`} onClick={ () => toggleXType(xt)} checked={m.showXType[xt]} />
-						    </div>
-							 </div>
-							) }
-					</Col>
-					<Col className="d-flex flex-column text-align-center justify-content-center align-items-start"
-					                style="border-left:1px solid var(--bd-line);" >
-          { byRegion ? <span class="br-xck-caption"><b> Filter to subjects that have <br /> in the same region:</b></span>
-					   : <span class="br-xck-caption"><br /><b>Filter to subjects that have:</b> </span>
-					}
-
-					{ xtcols.map( (xn, xt)=>
-							<div key={`ckAllXt${xt}`} class="pl-4 ml-1 row d-flex align-self-start flex-row xt-ckbox">
-						    <div className="ckbox-label" data-toggle="tooltip" data-placement="right" title="" >
-							   <CustomInput type="checkbox" id={`ckAllXt${xt}`} onClick={ () => toggleReqXType(xt)} checked={m.reqXType.has(xt)} />
-								 <span> {xn} samples </span>
-						    </div>
-							 </div>
-							) }
-					</Col>
-			  </Row>
-				<Row id="relSumBox" className="pl-0 pr-0 pt-1 mt-2 d-flex justify-content-start align-items-start">
-				 <RSelSummary browse brSet={m.brSet} getBrowseTable={getBrowseTable} />
-    	 </Row>
-
-			</Col>
-		 </Row>
-	</div>);
+      <aside class="browse-controls" aria-label="Browse filters and actions">
+        <div id="rowFltCtl">
+          <fieldset>
+            <legend>Show sample counts</legend>
+            {xtcols.map((title, xt) => (
+              <CustomInput key={title} type="checkbox" id={`ckXt${xt}`}
+                label={<><span class="xt-swatch" style={{backgroundColor: xtcolors[xt]}} />{title}</>}
+                onChange={() => toggleXType(xt)} checked={m.showXType[xt]} />
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>{byRegion ? 'Require samples in the same region' : 'Require samples'}</legend>
+            {xtcols.map((title, xt) => (
+              <CustomInput key={title} type="checkbox" id={`ckAllXt${xt}`} label={title}
+                onChange={() => toggleReqXType(xt)} checked={m.reqXType.has(xt)} />
+            ))}
+          </fieldset>
+        </div>
+        <div class="selection-summary">
+          <RSelSummary browse brSet={m.brSet} getBrowseTable={getBrowseTable} />
+        </div>
+      </aside>
+    </div>
+  )
 }
 
 export default BrBrowse;

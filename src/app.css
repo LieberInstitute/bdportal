@@ -58,6 +58,7 @@ html, body {
   background-color: var(--bd-bg);
   max-width: 1560px;
   margin: 0 auto;
+  padding: 0.85rem 0.8rem;
 }
 
 .form-control:focus, button:focus, input:focus, select:focus {
