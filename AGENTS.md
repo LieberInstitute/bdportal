@@ -83,11 +83,12 @@ Keep task-specific handoff notes in separate dated files instead of turning this
 
 ## Current Backend Focus
 
-- Browser API calls should use same-origin `/api` paths. Vite rewrites `/api/*` to local middleware; nginx proxies `/bdportal/api/*`, `/dev/bdportal/api/*`, and `/devel/bdportal/api/*` to `127.0.0.1:4095`.
+- Use same-origin `/api` paths. Vite proxies to local middleware. On srv16 nginx sends `/dev/bdportal/api/` to 4097 and both `/bdportal/api/` and `/devel/bdportal/api/` to 4095.
 - Auth endpoints are `/auth` and `/authck`. Local dummy auth is enabled only on non-production-like hosts with `testUser`, `testPass`, and `JWTSHH`; production forwards to the WebAuth proxy after checking `useracc`.
 - Useful DB smoke endpoints are `/ruthere`, `/pgplrinit`, and `/pgdb/dslist/rnaseq`.
-- Staged download routes `/rstaging/:fpath` and `/stdata/:fpath` check file readability and return distinct `404`, `403`, or `500` errors.
-- `DDL_BASEURL` can configure public `/cdbFileStore` links; do not hard-code `srv16` or direct middleware ports into frontend bundles.
+- Public expression plots use POST /pgdb/plotdl and GET /rstaging/:fpath for generated plot JSON.
+- POST /pgdb/adl, /rstaging and /stdata require current membership. Only approved degradation and expression files can be served.
+- The DEV genotype worker uses a private queue. See docs/genotype-download.md for the level-2 checks and isolated integration suite.
 
 ## Working Notes
 
@@ -97,7 +98,7 @@ Keep task-specific handoff notes in separate dated files instead of turning this
 - Many backend paths and service hosts are LAN-specific and selected from the machine hostname in `server/server.js` and `vite.config.mjs`.
 - `GET /pgplrinit` should return `pl/r` when the DB permissions and PL/R R libraries on the srv16 Postgres server are healthy; ordinary metadata routes such as `/pgdb/dslist/rnaseq` are also useful DB smoke tests.
 - Avoid broad refactors in `src/comp/RDataCtx.jsx`; it owns most global data structures, filters, counts, login state, and backend request helpers.
-- Regenerate bundled metadata on srv16 with `./dnam-pull4webapp.pl -o public/data/multi_dta.json` (default server `localhost`; the script validates the JSON itself), then `gzip -9 -f public/data/multi_dta.json`. Details and data rules: `docs/data-refresh.md`.
+- Run `./refresh-data.sh` on srv16 before working with current data. It creates and validates the local bundle. See `docs/data-refresh.md`.
 - Keep generated build output in `dist/` out of normal edits unless explicitly working on deployment output.
 
 ## Browser Testing Notes

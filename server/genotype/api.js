@@ -19,6 +19,8 @@ function specification(body, config) {
   if (typeof requestKey!=='string' || !uuid.test(requestKey) || !Array.isArray(body.products) || !body.products.length ||
       !body.products.every(p => products.includes(p) && config.products.includes(p)))
     reject(400, 'Invalid request key or unavailable product.')
+  if (body.release !== undefined && body.release !== config.releaseHash)
+    reject(409,'The genotype release changed. Reopen the request to review current coverage.')
   const imputed=body.products.some(p=>['vcf','bcf','pgen'].includes(p))
   if (imputed && (!['source','selected'].includes(mafPopulation) || !Number.isFinite(mafMin) ||
       mafMin < 0 || mafMin > .5 || !Number.isFinite(combinedR2Min) ||
@@ -51,7 +53,8 @@ function routes({query, config, secret, hasPortalAccess}) {
   })
   router.post('/options', (_req,res) => {
     res.set('Cache-Control','private, no-store')
-    res.json({products:config.products, scope:config.scope, maxDonors:config.maxDonors})
+    const {products,scope,intervals,maxDonors,releaseHash:release}=config
+    res.json({products,scope,intervals,maxDonors,release})
   })
   router.post('/',async (req,res,next) => {
     try {

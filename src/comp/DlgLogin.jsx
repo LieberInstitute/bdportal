@@ -1,7 +1,7 @@
 import { DlgModal } from './DlgModal';
 import { useState } from "preact/hooks";
 
-import { Row, Col, Input } from 'reactstrap';
+import { Input } from 'reactstrap';
 
 // props.checkLogin is an async function taking (user, pass)
 // and returning { user, token } when login succeeds.
@@ -70,29 +70,15 @@ export function DlgLogin(props) {
     return (
         <DlgModal title={props.title} isOpen={dlgOpen} toggle={toggleDialog} onSubmit={submitHandler}
           button={checking ? "Checking..." : btnlabel} buttonEnable={loginEnable} invalid={Boolean(error)} width="28rem" >
-        <Row className="d-flex form-group align-items-center justify-content-center" style="min-height:2em;">
-             { error && <span className="red-text-dark2 text-center">{error}</span> }
-             { checking && <div className="spinner-border spinner-border-sm text-danger ml-2" role="status" /> }
-        </Row>
-        <Row className="d-flex form-group align-items-center">
-           <Col xs="4" className="d-flex justify-content-end">
-             <span>Username: </span>
-           </Col>
-           <Col xs="6" className="d-flex justify-content-start p-2">
-             <Input type="text" name="username" value={username} onChange={unameChange}
-               autoFocus autoComplete="username" />
-           </Col>
-        </Row>
-        <Row className="d-flex form-group align-items-center">
-           <Col xs="4" className="d-flex justify-content-end">
-             <span>Password: </span>
-           </Col>
-           <Col xs="6" className="d-flex justify-content-start p-2" >
-             <Input type="password" name="password" value={password} onChange={passwordChange}
-               autoComplete="current-password" />
-           </Col>
-        </Row>
-        <Row className="w-100 d-flex align-items-center" style="height:1.4em;" />
+          {error && <p role="alert" className="red-text-dark2">{error}</p>}
+          <label class="d-block">Username
+            <Input type="text" name="username" value={username} onInput={unameChange}
+              disabled={checking} autoFocus autoComplete="username" />
+          </label>
+          <label class="d-block mb-0">Password
+            <Input type="password" name="password" value={password} onInput={passwordChange}
+              disabled={checking} autoComplete="current-password" />
+          </label>
        </DlgModal>
      )
 

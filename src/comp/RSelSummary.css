@@ -1,131 +1,64 @@
-.sel-total {
-    display:inline-block;
-    margin:4px 4px;
-    text-align:center;
-    font-size: var(--bd-fs-lg);
-    font-weight: 600;
-    color: var(--bd-accent-dark);
-    background-color: var(--bd-accent-soft);
-    border-radius: var(--bd-radius-sm);
-    padding: 2px 8px;
-    line-height:120%;
-    min-width:4rem;
- }
- .sel-summary {
-    padding:1rem;
-    /* border: 1px solid green; */
- }
-
-.checkout-area {
-  padding: 1rem;
-  background-color:#ddd;
-  /* margin: 1rem auto 0.2rem; */
-  /* box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.3), 0 2px 4px 0 rgba(0, 0, 0, 0.2); */
-  box-shadow: 1px 2px 4px 1px rgba(0, 0, 0, 0.2), 0 2px 4px 0 rgba(0, 0, 0, 0.2);
-}
-
-.checkout-btn {
-  background-color:#ffffff !important;
-  color:#666;
-  /*padding:0.3rem;*/
-  box-shadow: 1px 1px 1px 1px rgba(0, 0, 0, 0.1), 0 1px 1px 0 rgba(0, 0, 0, 0.2);
-  border-radius:0 !important;
-}
-.checkout-btn:hover {
-  background-color:#fffafa !important;
-  /* margin-left:2px;
-  margin-top:2px; */
-  box-shadow: 1px 2px 2px 1px rgba(0, 0, 0, 0.2), 0 2px 2px 0 rgba(0, 0, 0, 0.2);
-}
-
-.btn-download  {
-  padding-right:32px;
-  padding-left:12px;
-  background-image: url('download.svg');
-  background-size: 16px 20px;
-  background-repeat: no-repeat;
-  background-position: 86% center;
-}
-
-.btn-xplore  {
-  padding-right:32px;
-  padding-left:12px;
-  background-image: url('explore.svg');
-  background-size: 16px 22px;
-  background-repeat: no-repeat;
-  background-position: 86% center;
- }
-
- .brlist-info {
-  width:24rem;
+.sel-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: .6rem;
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
   text-align: center;
-  padding:6px;
-  font-size:80%;
-  color:#845;
-  visibility:hidden;
 }
-
-#brlist-col:hover > .brlist-info {
-  visibility:visible;
+.sel-summary p {
+  margin: 0;
+  line-height: 1.4;
 }
-
-
-
-
-.bi::before {
-  display: inline-block;
-  content: "";
-  vertical-align: -.125em;
-  background-image: url("data:image/svg+xml,<svg viewBox='0 0 16 16' fill='%23333' xmlns='http://www.w3.org/2000/svg'><path fill-rule='evenodd' d='M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z' clip-rule='evenodd'/></svg>");
-  background-repeat: no-repeat;
-  background-size: 1rem 1rem;
+.selection-list, .selection-counts, .selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: center;
 }
-
-.selection-summary .sel-summary {
-  padding: 0;
+.selection-list {
   width: 100%;
+  padding-bottom: .6rem;
+  border-bottom: 1px solid var(--bd-line);
 }
-
-.selection-summary .sel-summary > .row {
-  max-width: 100%;
-  margin-inline: 0;
+.selection-counts {
+  gap: .9rem;
+  font-size: var(--bd-fs);
 }
-
-.selection-summary .sel-summary > .row:has(#subjSummary) {
+.selection-counts strong {
+  color: var(--bd-accent-dark);
+  font-size: var(--bd-fs-lg);
+  font-variant-numeric: tabular-nums;
+}
+.selection-details {
+  width: 100%;
+  padding: .55rem;
+  border-radius: var(--bd-radius-sm);
+  background-color: var(--bd-bg);
+  overflow-wrap: anywhere;
+}
+.selection-details p {
+  margin-top: .4rem;
+}
+.selection-table {
   overflow-x: auto;
+  width: 100%;
   scrollbar-width: thin;
 }
-
-.selection-summary #subjSummary {
+.selection-table > .col {
+  padding: 0 !important;
+}
+.selection-table table {
   margin-inline: auto;
 }
-
-.selection-summary .brlist-info {
-  position: absolute;
-  z-index: 1;
-  top: 100%;
-  width: max-content;
-  max-width: 100%;
-  margin: 0;
-  border-radius: var(--bd-radius-sm);
-  background: var(--bd-surface);
-  box-shadow: var(--bd-shadow);
+.selection-table th, .plot-summary-scroll th {
+  padding-inline: .23rem;
 }
-
-.selection-summary #brlist-col:focus-within > .brlist-info {
-  visibility: visible;
-}
-
-.selection-summary #brsetbtns {
-  flex-wrap: wrap !important;
-  justify-content: center !important;
-  gap: 0.4rem;
-}
-
-.selection-summary #brsetbtns > .col-auto {
-  padding-inline: 0;
-}
-
-.selection-summary .br-set-info {
-  width: auto;
+.sel-summary .btn.main-action {
+  border-color: var(--bd-accent-tint) !important;
+  color: var(--bd-accent-dark) !important;
+  background-color: var(--bd-accent-soft) !important;
+  font-weight: 600;
 }

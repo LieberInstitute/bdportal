@@ -197,7 +197,7 @@ foreach my $dt (@xdts) {
     my $q=qq/
     WITH labels AS (
       SELECT id, name, INITCAP(COALESCE(fullname, name)) AS fullname, ord FROM regions
-      UNION ALL SELECT 0, 'Unrecorded', 'Region not recorded', NULL)
+      UNION ALL SELECT 0, 'Region unrecorded', 'Region not recorded', NULL)
     SELECT r.name, r.fullname, r.id, COUNT(x.id) as rnum
     FROM labels r LEFT JOIN portal_$dt x ON x.region_id=r.id
     GROUP BY r.id,r.name,r.fullname,r.ord ORDER BY r.ord, r.id/;
@@ -361,21 +361,20 @@ $idt=0;
 my @nsamples; # per data type sample counts, for the summary
 
 ## JSON out array of arrays per dataset:
-##    [ br_ord#, sample_id, dataset_ord#, reg_ord#, proto ]
+##    [ br_ord#, sample_id, dataset_ord#, reg_ord#, proto, optional RNA subset ]
 ##  no need to print a ord# for samples
 ## NOTE: dropped samples and subjects are DISCARDED
 foreach my $dt (@xdts) {
    my $rna=($dt eq 'rnaseq');
-   my $extra=$rna ? ', b.name, f.sample_flags' : '';
-   my $joins=$rna ? 'left join dataset_subsets b on b.id=x.subset_id
-                     left join open_sample_flags f on f.s_id=x.s_id' : '';
+   my $extra=$rna ? ', b.name' : '';
+   my $joins=$rna ? 'left join dataset_subsets b on b.id=x.subset_id' : '';
    my $q=qq{SELECT x.brint, x.sample_id, x.dataset_id, x.region_id, $qf{$dt} $extra
             FROM portal_$dt x $joins ORDER BY x.dataset_id, x.id};
    my $i=0;
    print ($idt ? ", [" : " [");
    my ($sth, $r)=dbExec($q);
    while (my $rd=dbFetch($sth)) { #@$rd = brint, sample_id, dataset_id, region_id, proto
-     my ($brint, $sid, $dsid, $rid, $proto, $subset, $flags)=@$rd;
+     my ($brint, $sid, $dsid, $rid, $proto, $subset)=@$rd;
      my $brord=$br{$brint};
      unless ($brord) { # subject excluded above (no demographics or unmapped category)
        warnmsg('smp_nosubj', "$dt sample $sid belongs to excluded subject Br$brint; skipped");
@@ -390,8 +389,8 @@ foreach my $dt (@xdts) {
      print ($i ? ",\n" : "\n");
      $i++;
      my @sample=($brord, $sid, $$dsd[0], $$rgd[0], $proto);
-     push(@sample,$subset,$flags) if $rna;
-     print '  ',jsonarr(\@sample, $rna ? '0100011' : '01000');
+     push(@sample,$subset) if $rna;
+     print '  ',jsonarr(\@sample, $rna ? '010001' : '01000');
    }
    push(@nsamples, "$dt=$i");
    print ($idt==$#xdts ? "\n ]\n" : "\n ]");

@@ -2,7 +2,10 @@
 
 ## Rewrite the genotype download (added 2026-11-15, reviewed 2026-11-30)
 
-### Current behavior
+Current status and release scope are in [STATUS.md](../STATUS.md) and
+[genotype-download.md](genotype-download.md). The original design follows.
+
+### Behavior before the rewrite
 
 Portal paths below are relative to ~/work/web/bdportal at a66c0fe on
 genotype-rewrite. In src/comp/RSelSummary.jsx, the Brain Set Builder's matrix

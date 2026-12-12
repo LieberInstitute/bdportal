@@ -45,8 +45,8 @@ import { setupTooltips, clearTooltips } from './ui'
 */
 
 // add more elements here if needed:
-const id2name = { dx : "Diagnosis", age: "Age", race: "Ancestry",
-    reg : "Brain region", sex: "Sex" , dset: " Datasets ",
+const id2name = { dx : "Diagnosis", age: "Age", race: "Race",
+    reg : "Brain region", sex: "Sex" , dset: "Datasets",
     proto : "Protocol", pub : "Public" };
 
 //filtering multi-select list component
@@ -88,16 +88,7 @@ export function FltMList(props) {
   const caption = props.title === undefined ? (id2name[fid] || fid) : props.title
   const panelLabel = (typeof caption === 'string' && caption.trim()) || id2name[fid] || fid
   const data = typeof props.data === 'function' ? props.data(fid) : props.data
-  const items = (data || [
-    ['Item-one', 101, 2, 15, 1000, 'This is item-1'],
-    ['Item-two', 202, 1, 42, 2000, 'This is item-2'],
-    ['Item-three', 303, 2, 33, 3000, 'This is item-3'],
-    ['Item-four', 404, 2, 14, 4000, 'This is item-4'],
-    ['Item-five', 508, 2, 52, 5000, 'This is item-5'],
-    ['Item-six', 803, 1, 83, 3000, 'This is item-6'],
-    ['Item-seven', 704, 2, 74, 4000, 'This is item-7'],
-    ['Item-eight', 608, 2, 63, 5000, 'This is item-8']
-  ]).slice()
+  const items = (data || []).slice()
   if (props.sort) items.sort((a,b) => b[1] - a[1])
   const maxCount = items.reduce((max, item) => Math.max(max, item[1]), 0)
   const tabStop = items.some(item => item[3] === lastFocused) ? lastFocused : items[0]?.[3]

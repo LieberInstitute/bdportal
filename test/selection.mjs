@@ -17,6 +17,7 @@ try {
   const ids=rows=>rows.map(r=>r[1]).sort()
   const sum=counts=>counts.slice(1).reduce((a,b)=>a+b,0)
   const rows=raw.sdata[0]
+  assert.ok(rows.every(r=>r.length<=6),'unexpected sample fields')
   let years=0
   ctx.loadData(structuredClone(raw))
   matrix()
@@ -27,6 +28,19 @@ try {
     for (const [reg] of raw.reg) {
       const expected=new Set(samples.filter(s=>s[3]===reg).map(s=>s[0]))
       assert.equal(ctx.dtXCounts.reg[i+1][reg],expected.size)
+    }
+  }
+
+  // tissue may be unspecified in the WGS registry
+  const wgs=raw.dtypes.indexOf('wgs')
+  const aanri=raw.datasets[wgs]?.find(r=>r[1]==='AANRI WGS')
+  if (aanri) {
+    const samples=raw.sdata[wgs].filter(r=>r[2]===aanri[0])
+    assert.equal(samples.length,aanri[4])
+    const unknown=raw.reg.find(r=>r[3]===0)
+    if (unknown) {
+      assert.equal(unknown[1],'Region unrecorded')
+      assert.equal(unknown[4+wgs],raw.sdata[wgs].filter(r=>r[3]===unknown[0]).length)
     }
   }
 
@@ -65,6 +79,9 @@ try {
     const eligible=rows.filter(r=>r[2]===index)
     assert.deepEqual(ids(dtXsel[0]),ids(eligible))
     const subsets=new Set(eligible.map(r=>r[5]).filter(Boolean))
+    if (['VA_PTSD','PTSD_BrainOmics'].includes(raw.datasets[0][index-1][1])) {
+      assert.ok(subsets.size>1 && eligible.every(r=>r[5]),'Missing RNA years. Run ./refresh-data.sh')
+    }
     if (subsets.size<2) continue
     for (const name of subsets) {
       const expected=eligible.filter(r=>r[5]===name)
@@ -74,7 +91,6 @@ try {
       assert.deepEqual(ctx.getSelSampleData().samples.sort(),ids(expected))
       assert.equal(subsetCounts.get(name),expected.length)
       assert.equal(sum(dtCounts.proto),expected.length)
-      assert.deepEqual(dtXsel[0].filter(r=>r[6]),expected.filter(r=>r[6]))
       years++
     }
     ctx.applyFilterSet('dset')

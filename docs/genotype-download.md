@@ -1,39 +1,33 @@
 # Genotype jobs on srv16
 
-Paths are relative to ~/work/web/bdportal on genotype-rewrite. The scientific
-contract is in docs/TODO.md. Pipeline CLI and input specifications are in
-~/work/imputation-portal-release/docs/release-subset.md on
-feature/portal-release-subsets. The release and all job data live outside
-the web root. The worker and middleware share the same private spool.
+Paths start at ~/work/web/bdportal on devel. [STATUS.md](../STATUS.md)
+identifies the active portal revision. The filter contract is in
+[docs/TODO.md](TODO.md) at a66c0fe. The delivery CLI is documented in
+~/work/imputation-portal-release/docs/release-subset.md at a0d5e14.
+All release files and the private job spool are outside the web root.
 
-## Access and migration
+## Access and identity
 
-The rse schema source ~/work/R/dbwrk/sql/_db_.create_tables.sql at 37ca76c
-defines useracc(login). A read-only inspection on srv16 confirmed login is
-the only column and is the primary key. server/server.js checks membership
-before forwarding authentication. server/genotype/schema.sql adds
-useracc.level and creates genotype_job on an approved database.
-
-1. Review the database, private spool ownership and release ID with the
-   administrator. For DEV, keep the queue, mail configuration and storage
-   isolated from production.
-2. The middleware role needs SELECT and INSERT on genotype_job, SELECT on
-   useracc, and its existing INSERT on userlog. The worker needs SELECT and
-   UPDATE on genotype_job and SELECT on useracc, subjects and gt_info.
-   Runtime roles use read access to useracc.
-3. Level 1 allows the existing portal and expression workflow. Level 2 also
-   allows genotype downloads. Existing accounts and new inserts default to
-   level 1. An administrator sets level 2 explicitly for approved accounts.
-   Submission, execution, status and download each check the current level.
-   Downloads also require the job owner's login and an unexpired result.
-4. Review holds with the release. The worker intersects the roster with
-   subjects.genotype_id and gt_info using the exact preferred assay, donor,
-   batch, preferred flag and gt_check. It omits negative identity checks,
-   explicit holds, inconsistencies and missing mappings. A missing historical
-   check is recorded by the inventory; the reviewed roster controls eligibility.
-   Confirm the dispute list before a real run. Each product reports omissions,
-   array, assay and call rate. Users can request typed VCFs or paired IDATs
-   independently of imputed data.
+- The portal checks the signed login against rse.useracc. On DEV,
+  bdportal_genotype_dev.useracc.level controls genotype access. Level 1
+  is the default, level 2 requires explicit approval. A current portal
+  member can export expression data. Only a current level-2 member can
+  view genotype options, submit, inspect or download a job. Status and
+  downloads also require the job owner and an unexpired job.
+- server/genotype/schema.sql describes a new queue. The existing DEV
+  queue has this schema already. The primary rse database has a separate
+  membership table without a level column.
+- The worker compares release holds and preferred assays with the reviewed
+  queue inventory, including the donor, batch, preferred flag and gt_check.
+  A negative identity check excludes a donor. A missing historical check
+  is reported as missing. The roster remains necessary. For the split
+  database it also checks active subjects, genotype_id and the matching
+  preferred donor, assay and batch in the live rse.gt_inventory view.
+  The live view exposes preferred status. The queue supplies gt_check.
+- The worker repeats the inventory and access checks before publication
+  and checks access before notification. A changed inventory during a run
+  aborts publication. The manifest records the release, requested filters,
+  retained counts, donor and assay metadata and reasons for omissions.
 
 ## Job execution
 
@@ -57,92 +51,59 @@ are independent of extraction. A crash between mail delivery and marking it
 sent can repeat a notification. Archive access expires after 72 hours, even
 if cleanup is delayed. A stopped worker must resume to reclaim expired files.
 
-The authorized defaults for delivery are srv16 and retentionHours=72. The
-other limits are configurable operating parameters. Suggested initial values
-for a DEV benchmark are maxDonors=350, maxMinutes=180, maxArchiveBytes=32 GiB,
-maxStageBytes=96 GiB and minFreeBytes=128 GiB (supply bytes as integers).
-The maintained pipeline benchmark in the pipeline AGENTS.md measured 46:26
-and 14.2 GB without BED for 350 donors. That benchmark used different filters
-and excluded raw IDAT packaging. On 2026-11-30 /scratch had about 1.2 TiB
-available versus 163 GiB on the root filesystem. Use a private directory on
-a suitably sized volume. The worker checks space between commands and during
-long commands at five-second intervals. These are monitored limits, with a
-possible short overshoot. Measure peak scratch, export size and wall time on
-a qualified release before adopting limits for general use.
-
-## DEV qualification, smoke test and rollback
-
-docs/deployment.md defines the deploy targets and commands. On 2026-11-30 the
-active DEV unit used this checkout's server/ on port 4097 and /dev/bdportal/api/
-returned online. Production used /var/www/node/bdportal-server on 4095.
-The /devel/bdportal/api/ route also uses 4095.
-
-- Both existing systemd units run under the same Unix user. Use a dedicated
-  DEV identity or mount namespace that prevents the legacy service from
-  reading the private genotype spool. Mode 0700 alone cannot separate two
-  processes with the same user. Check this isolation before serving real jobs.
-- Gate deployment on the reviewed real-data release, an approved database
-  target, a test account, and worker/mail/spool configuration. Synthetic
-  fixture success is not permission to migrate rse or publish real data.
-- Before a DEV rollout, save the served DEV static tree, active middleware
-  revision, dependency/config revisions and worker settings in private
-  rollback storage. Verify copying and reading those assets back. Run the
-  isolated suite and DEV-based frontend build first. deploy.sh clears its
-  destination, so verify the completed build and saved rollback tree.
-- Use ./deploy.sh dev and restart only bdportal-server-dev after verifying
-  the unit and target. Start the matching DEV worker. Check /ruthere on
-  4097 and via /dev/bdportal/api/, then request an approved small test cohort.
-  Verify the job ID, access log, email destination, private owner download,
-  manifest, expected variant keys, rejected second login and expiry.
-- On rollback stop the DEV worker and suspend new genotype jobs. Restore the
-  saved DEV static tree, middleware and settings, restart the DEV unit, and
-  check the DEV proxy and login. Retain the queue and audit rows. Keep the
-  obsolete genotype route unavailable pending an explicit decision on the
-  stale identity mapping. Preserve enforcement of the useracc levels.
-
 ## Current DEV pilot
 
-Deployed 2026-11-30 from genotype-rewrite 9941baf with pipeline
-feature/portal-release-subsets ec9eb8d. The subsystem uses the
-bdportal_genotype_dev database on srv16, a private spool at
-/var/lib/bdportal-genotype-dev/spool and two systemd units:
+The 2026-12-12 release is
+/var/lib/bdportal-genotype-dev/releases/bdportal-dev-autosomal-22windows-wide-v1.
+The SHA-256 of release.json is
+16e09173b8d1f9699b68486535013df84e9965a4eafbc16646cf426fc890e7bd.
+Input BCFs are chrAll_concat.bcf in gt_2.5Mv1.6-2507_n336 and
+gt_2.5Mv1.6-2603_n144 under /dbdata/cdb/genotyping/processed_data/imputed/postmortem.
+The imputation pipeline tree at a0d5e14 provides the ec9eb8d release code.
 
-- bdportal-server-dev handles port 4097. Its drop-in
-  20-genotype-pilot.conf selects the bdportaldev service user and pilot
-  configuration. Existing expression routes still use rse.
-- bdportal-genotype-dev-worker handles extraction, notification and cleanup.
-  Both DEV units use the pilot database for genotype jobs. No migration or
-  level change was made in rse. The DEV copy has 69 level-1 and one level-2
-  account.
+The panel has 68,945 imputed sites in 22 selected GRCh38 intervals, one
+800 kb window per autosome. It covers the same 477 reviewed donors and
+preserves all 973 original pilot sites. VCF, BCF and PGEN are enabled.
+Full autosomes, chrX, typed calls and IDAT pairs are outside this release.
+The 1-based inclusive intervals in settings.json are displayed in the
+request dialog and included in manifest.json. The request carries the
+release hash so that changing release while a dialog is open triggers a
+review. An assembly-wide absence claim cannot be made from these windows.
 
-The input slices are chr22:20000000-20200000 from chrAll_concat.bcf and its
-CSI index in gt_2.5Mv1.6-2507_n336 and gt_2.5Mv1.6-2603_n144, under
-/dbdata/cdb/genotyping/processed_data/imputed/postmortem. The deployed
-release manifest at /var/lib/bdportal-genotype-dev/release/release.json
-identifies the source inputs and hashes. The assembler uses their native batch
-AF/R2. Eligible calls come from geno2brnum.tab and a read-only rse snapshot.
-Donors with reported array flags, proposed reassignments, negative genotype
-identity checks or dropped subject status were excluded. The worker checks
-the live mapping hash before publishing. Refresh the DEV inventory snapshot
-after any changes to the reviewed identity evidence.
+The pilot uses the private settings file /var/lib/bdportal-genotype-dev/settings.json
+and spool /var/lib/bdportal-genotype-dev/spool. Limits are 10,000 requested
+IDs, 5 minutes for extraction commands, 100 MiB per archive, 400 MiB for
+staging, at least 1 GiB free and 72 hours retention. The worker monitors
+space and elapsed time every five seconds during long commands.
 
-The pilot offers imputed VCF, BCF and PGEN. There are 477 eligible donors
-and 973 retained sites before request filters. A two-donor HTTPS request
-returned 833 identical ordered variant keys in all three formats, with one
-req_geno audit row and successful relay delivery. An unsigned download was
-denied. Existing DEV expression smoke routes reported pl/r and 12 RNA-seq
-datasets. The production service PID and index hash matched the baseline.
+The 477-donor all-format CLI checks measured 53,761 variants at default
+filters and 68,945 with MAF disabled, combined R2 of 0.3 and guarded sites
+included. Both completed within 77 seconds. A separate full chr22 test
+exceeded the 100 MiB archive limit. The retained panel agreed with input
+GT, phase and dosage for 32,644,620 calls and kept 242,145 missing cells.
+PGEN dosage differences were below 0.0001.
 
-Runtime settings and the private rollback copy are recorded under
-/scratch/gpertea/bdportal-dev-genotype-pilot. The rollback directory contains
-the pre-pilot static tree, original DEV unit, and the versioned pre-rewrite
-middleware at a66c0fe. The build used the documented DEV base and published
-assets before switching index.html, retaining the previous hashed assets.
-To suspend genotype testing while retaining DEV expression access, stop the
-worker and override GENOTYPE_CONFIG with an empty value in the DEV unit,
-then reload and restart only that unit. Restore the saved static index and
-assets if rolling back the UI, and confirm the DEV health and expression
-routes. Keep the private queue, audit rows and rollback files for review.
+## DEV service configuration and rollback
+
+- bdportal-server-dev.service uses port 4097 and its
+  20-genotype-pilot.conf drop-in. Both DEV units run as bdportaldev.
+  The queue uses a local PostgreSQL socket. The middleware needs SELECT
+  and INSERT on jobs, useracc SELECT and userlog INSERT. The worker needs
+  SELECT and UPDATE on jobs and SELECT on useracc, subjects and gt_info.
+- bdportal-genotype-dev-worker.service uses PGDATABASE for the queue.
+  Its 30-portal-membership.conf drop-in loads server/.env and unsets
+  JWTSHH, testUser and testPass. It needs DB_SRV, DB_USER and DB_PASS for
+  read access to the portal membership and inventory. The worker removes
+  those variables before launching extraction tools.
+- Before a change, retain the old settings, units, static tree and code.
+  Check the queue for active requests and verify the release digests as
+  the service identity. Restart both DEV units after a release switch.
+  [Deployment checks](deployment.md) include the TLS and database routes.
+- To roll back, suspend new requests, drain or stop the DEV worker, restore
+  the matching private settings, code, unit configuration and static files,
+  then reload systemd and restart the DEV units. Retain the existing
+  queue, access controls and audit records. Preserve the original release
+  while any outstanding jobs depend on it.
 
 ## Isolated regression test
 

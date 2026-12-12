@@ -134,3 +134,7 @@
   .navlogin { max-width: 6rem; }
   .navtab, .navdbtsel { font-size: var(--bd-fs-sm); }
 }
+
+@media (max-width: 360px) {
+  .navtab, .navdbtsel { padding-inline: .23rem; }
+}

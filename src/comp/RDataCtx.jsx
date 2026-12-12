@@ -1876,16 +1876,13 @@ export function LoginCtxProvider (props) {
   const [loginState,  setLoginState] = useState(['', '']) //login, login_jwt (as per rGlobs)
 
   //-- this should only be called when login/logout
-  async function updateLoginState(username, jwt) {
-    setLoginState( [ username , jwt] )
-    if (!username) {
-      //logging out
-      await logAction('login', null, 'logout')
-    }
+  function updateLoginState(username, jwt) {
+    // capture the outgoing token in the request before clearing local state
+    if (!username) void logAction('login', null, 'logout')
     rGlobs.login=username
     rGlobs.login_jwt=jwt
-    //TODO: this could be pre-empted in mw server
-    if (username) await logAction('login');
+    setLoginState([username,jwt])
+    if (username) void logAction('login')
   }
 
   return (
@@ -1898,75 +1895,48 @@ export function LoginCtxProvider (props) {
 }
 
 
-//////////////  --- data prep & fetching functions:
-export async function checkGeneList(glst, annotation) {
-  if (!annotation) annotation='Gencode25'
-	const reqOpts = {
-		   method: 'POST',
-		   headers: { 'Content-Type': 'application/json' },
-		   body: JSON.stringify({ dtype: 'genelist', annset: annotation, genelist: glst })
-  };
-  //console.log(" -- sending req body:", reqOpts.body)
-  //return fetch(`${MW_SERVER}/pgdb/gcheck`, reqOpts)
-  const res=await fetch(`${MW_SERVER}/pgdb/gcheck`, reqOpts)
-  if (res) {
-    const jres=await res.json()
-    return jres;
+// expression queries return a header row followed by zero or more data rows
+async function portalQuery(route, body) {
+  const res=await fetch(MW_SERVER+'/pgdb/'+route, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  })
+  if ([401,403].includes(res.status)) throw new Error('Please sign in with an active portal account to download data.')
+  const rows=await res.json().catch(()=>null)
+  if (!res.ok || !Array.isArray(rows)) throw new Error(rows?.message || 'The portal could not complete the request. Please retry.')
+  return rows
+}
+
+export async function checkGeneList(input, limit) {
+  // keep dots and slashes in GENCODE symbols, return their original case in input order
+  const genes=[...new Set(input.toUpperCase().split(/[,|;:\s]+/).filter(Boolean))]
+  if (!genes.length) throw new Error('Enter at least one gene symbol.')
+  if (limit && genes.length>limit) throw new Error('This plot supports up to '+limit+(limit===1 ? ' gene.' : ' genes.'))
+  const rows=await portalQuery('gcheck',{annset:'gencode25',genelist:genes})
+  const symbols=new Map()
+  for (const [, , symbol] of rows.slice(1)) {
+    const key=symbol.toUpperCase()
+    if (symbols.has(key) && limit)
+      throw new Error('Multiple GENCODE loci for '+symbol+'. Plot unique symbols or export individual loci.')
+    symbols.set(key,symbol)
   }
-  return null;
+  const missing=genes.filter(g=>!symbols.has(g))
+  if (missing.length) throw new Error('Unrecognized gene symbols: '+missing.slice(0,10).join(', ')+(missing.length>10 ? ' and '+(missing.length-10)+' more.' : '.'))
+  return genes.map(g=>symbols.get(g))
 }
 
-export async function buildRSE(f_name, sarr, feat, assayType='counts', fext, garr) {
-	// params: file prefix, array of sample_IDs, feat =('g', 't', 'e', 'j' or 'm')
-	if (!feat) feat='g' //feature type
-  //if (!glst)
-  let lstgenes=garr.join()
-	feat=feat.charAt(0).toLowerCase()
-	if (feat=='t') assayType='tpm'
-    else if (feat=='m') assayType='meta'
-	const reqOpts = {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ type: 'rna', fname: f_name,  feature:feat, samples:sarr,
-                           genes: lstgenes,
-                           filetype:fext,
-                           dtype:assayType,
-                           tok:rGlobs.login_jwt })
-  };
-  //console.log(" -- buildRSE() sending req body:", reqOpts.body)
-  return fetch(`${MW_SERVER}/pgdb/adl`, reqOpts)
+async function stagedResult(route, body) {
+  const rows=await portalQuery(route,body)
+  const file=rows[1]?.[0]
+  if (!file || typeof file!=='string') throw new Error('No file was prepared. Please retry.')
+  return file
 }
 
-
-export async function getPlot(plType, sarr, glst, feat='g') {
-	// params: file prefix, array of sample_IDs, feat =('g', 't', 'e', 'j' or 'm')
-	if (!feat) feat='g' //feature type
-	feat=feat.charAt(0).toLowerCase()
-  if (Array.isArray(glst)) glst=glst.join()
-	const reqOpts = {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ plotType: plType, feature:feat, samples:sarr,
-                           genes: glst })
-  };
-  //console.log(" -- sending req body:", reqOpts.body)
-  return fetch(`${MW_SERVER}/pgdb/plotdl`, reqOpts)
+export function buildRSE(fname, samples, feature, dtype, filetype, genes) {
+  return stagedResult('adl',{fname,samples,feature,dtype,filetype,genes:genes.join(','),tok:rGlobs.login_jwt})
 }
 
-export async function mwMail(mto, msubj, mbody) {
-  if (mbody && Array.isArray(mbody)) mbody=mbody.join("\n")
-  if (!msubj) msubj="bdportal node mailer"
-  if (!mto) mto="geo.pertea@gmail.com"
-  //let mfrom='webapps@libd.org' // has to be
-  if (rGlobs.login)
-      msubj=`${msubj} [${rGlobs.login}@libd.org]`
-	const mailOpts = {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ to: mto, subject:msubj, msg:mbody })
-  };
-  //console.log(" -- sending req body:", reqOpts.body)
-  return fetch(`${MW_SERVER}/mail`, mailOpts)
+export function getPlot(plotType, samples, genes) {
+  return stagedResult('plotdl',{plotType,samples,feature:'g',genes:genes.join(',')})
 }
 
 export async function logAction(uaction, udsets, ureqtext) { //udsets must be an array!
@@ -1979,17 +1949,15 @@ export async function logAction(uaction, udsets, ureqtext) { //udsets must be an
                                             else udtype='pheno';
   const logdat={
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user: rGlobs.login, action: uaction, dtype:udtype, dsets:udsets, reqtext:ureqtext })
+      body: JSON.stringify({ tok: rGlobs.login_jwt, action: uaction, dtype:udtype, dsets:udsets, reqtext:ureqtext })
   }
-  //return fetch(`${MW_SERVER}/ulog`, logdat)
-  // -- better not wait, it delays taking some actions
-  //const res=
-  await fetch(`${MW_SERVER}/ulog`, logdat)
-  //console.log("logAction() receveived:", res)
-  /*if (res) {
-    const jres=await res.json()
-    return jres;
-  }*/
+  // activity logging should never prevent logout, navigation or a retry
+  try {
+    const result=await fetch(MW_SERVER+'/ulog',logdat)
+    if (!result.ok) console.warn('Portal activity could not be recorded.')
+  } catch {
+    console.warn('Portal activity could not be recorded.')
+  }
 }
 
 export async function reqGenotypes(spec, action = '') {
@@ -2031,25 +1999,19 @@ export async function saveStaticDataFile(relpath) {
   postFileDownload('stdata', relpath, '');
 }
 
-export async function getRStagedJSON(relpath, callbackFn, ...args) {
-  //relpath looks like this: r4247179d263/agePlot_n676.json.gz
-  // it's relative to the R_STAGING dir
-  //for the /rstaging endpoint, the relative path must be encoded with | instead of /s
-  relpath=relpath.replace(/\//g, '|')
-  const res= await fetch(`${MW_SERVER}/rstaging/${relpath}`, { mode: 'cors'} )
-  const ctype=res.headers.get('Content-Type')
-  //console.log(" data content type : ", ctype)
-  let data=null
-  if (ctype=="application/json") {
-          data = JSON.parse(await res.text())
-  } else {
-    let compr = new Uint8Array(await res.arrayBuffer())
-    const decompr = decompressSync(compr);
-    const str = strFromU8(decompr);
-    data = JSON.parse(str);
+export async function getRStagedJSON(relpath) {
+  const res=await fetch(MW_SERVER+'/rstaging/'+relpath.replace(/\//g,'|'))
+  if (!res.ok) throw new Error('Could not load the plot. Please retry.')
+  // proxies may deliver a compressed file or an already decoded response
+  const bytes=new Uint8Array(await res.arrayBuffer())
+  try {
+    const raw=bytes[0]===0x1f && bytes[1]===0x8b ? decompressSync(bytes) : bytes
+    const data=JSON.parse(strFromU8(raw))
+    if (!data?.data?.length) throw new Error()
+    return data
+  } catch {
+    throw new Error('No usable plot data was returned. Please retry.')
   }
-  if (data && callbackFn) callbackFn(data, ...args)
-  return(data)
 }
 
 //side merge of 2-column tables in colarrs,
@@ -2204,27 +2166,4 @@ export function subjXTable(numbr) {
        <td class="tdlast"> </td>
        </tr> */}
     </tbody></table></div>)
-}
-
-export function useScript(scriptUrl, scriptId, fn) {
-  useEffect(() => {
-    const loadedScript = document.getElementById(scriptId);
-    //console.log("~~~~ useScript() called for",scriptId)
-    if (!loadedScript) {
-      //console.log(`    ...~~~~ useScript( ${scriptId}) first time loading`)
-      const script = document.createElement('script');
-      script.src = scriptUrl;
-      script.id = scriptId;
-      document.body.appendChild(script);
-      script.onload = () => {
-        if (fn) fn();
-      }
-    }
-    if (loadedScript && fn) fn()
-    return () => {
-      //console.log(`  >>>  >>> cleanup for useScript( ${scriptId} )`)
-      const script=document.getElementById(scriptId)
-      if (script) script.remove();
-    }
-  }, [scriptUrl, scriptId, fn]);
 }

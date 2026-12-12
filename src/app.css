@@ -43,10 +43,9 @@ html, body {
 }
 
 .page {
-	position:absolute;
-	min-width: 100%;
-	display: inline-flex;
-	height:100%;
+	width: 100%;
+	display: flex;
+	min-height: 100%;
 	flex-direction: column;
 	background-color: var(--bd-bg);
 	font-size:16px;

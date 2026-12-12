@@ -7,7 +7,7 @@ import './style.css';
 
 import {useFltCtx, useFltCtxUpdate, useRData, getFilterData, getFilterSet, getFilterCond,
 	applyFilterSet, applyFilterCond, applyBrList, clearBrListFilter,
-	getBrListFilter, clearFilters, dtFilters, buildRSE, saveRStagedFile} from '../../comp/RDataCtx'
+	getBrListFilter, clearFilters, dtFilters} from '../../comp/RDataCtx'
 
 import {FltMList} from '../../comp/FltMList'
 import {Button, CustomInput} from 'reactstrap'

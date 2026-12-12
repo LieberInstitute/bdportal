@@ -1,84 +1,65 @@
-
-.tbl {
-  text-align:left;
+.rna-counts {
+  max-width: 83rem;
+  margin: 0 auto;
+  text-align: left;
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
 }
-.tbldsets {
-  text-align:left;
+.rna-count-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-bottom: .5rem;
 }
-
-.tbl tr:nth-child(even) {
-     background-color: #f2f2f2;
+.rna-count-controls h2 {
+  font-size: var(--bd-fs-lg);
+  font-weight: 600;
+  margin: 0;
 }
-.tbldsets tr td:nth-child(1), .tbldsets tr td:nth-child(3),
-.tbldsets tr td:nth-child(4), .tbldsets tr td:nth-child(5) {
-  font-size:90%;
+.rna-count-controls .plot-tabs {
+  display: flex;
 }
-
-.fixbregtbl {
-  min-width:60em !important;
-  max-width:60em !important;
-  overflow-x:auto;
-
+.rna-count-scroll {
+  max-height: 68vh;
+  overflow: auto;
+  background: var(--bd-surface);
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
 }
-.dt-wrapper {
-    margin:4px;
+.rna-count-scroll table {
+  min-width: 100%;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.tbl thead {
-    font-weight:bold;
-    color: #888;
+.rna-count-scroll th, .rna-count-scroll td {
+  padding: .35rem .6rem;
 }
-.tbl td:first-child {
-  text-align:right;
+.rna-count-scroll tr {
+  background: var(--bd-surface);
 }
-
-.bregtbl {
-  cursor:default;
- }
-
- /*
-.bregtbl tr td:nth-child(7), .bregtbl tr td:nth-child(8), .bregtbl tr td:nth-child(9) {
-  text-align:right;
+.rna-count-scroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
-*/
-.bregtbl td {
-  padding: 1px 8px;
+.rna-count-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  background: inherit;
+  box-shadow: 1px 0 var(--bd-line);
+  text-align: left;
 }
-.bregtbl thead td {
-  background-color:#ddd;
+.rna-count-scroll tr:nth-child(even) {
+  background: var(--bd-surface-2);
 }
-.bregtbl .clhead {
-  cursor:pointer;
-}
-
-.bregtbl thead, .bregtbl tbody { display: block }
-
-.bregtbl {
-  border: 1px solid #ddd;
-}
-
-.bregtbl thead {
-  width:80rem !important;
-}
-.bregtbl tbody {
-  overflow-y: auto;    /* Trigger vertical scroll    */
-  overflow-x: auto;  /* Hide the horizontal scroll */
-  width:80rem !important;
-  height: calc(100vh - 162px);
+.rna-count-scroll tbody tr:hover, .rna-count-scroll thead tr:last-child {
+  color: var(--bd-accent-dark);
+  background: var(--bd-accent-soft);
 }
 
-.bregtbl thead th {
-   width:3.3rem;
-   text-align:center;
-}
-.bregtbl thead th:nth-child(1) {
-  width:5rem;
-  text-align:left;
-}
-
-.bregtbl tbody td {
-  width:3.3rem;
-  text-align:center;
-}
 .rna-explore {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -167,7 +148,17 @@
   max-width: 25rem;
 }
 
-.rna-explore .plotly-graph-div {
+.plot-title {
+  overflow-wrap: anywhere;
+  font-size: var(--bd-fs-lg);
+  color: var(--bd-ink);
+  text-align: center;
+  margin: .75rem 0 0;
+  padding: .45rem;
+  background: var(--bd-surface);
+}
+
+.plot-frame {
   overflow-x: auto;
 }
 
@@ -206,15 +197,4 @@
 }
 .dataset-years button[aria-pressed="true"] {
   font-weight: 600;
-}
-.sample-caveats, .protocol-note {
-  margin: .5rem 0 0;
-  font-size: .9rem;
-  color: var(--bd-ink-2);
-}
-.sample-caveats {
-  border-left: 3px solid #d49a4a;
-  padding: .4rem .6rem;
-  text-align: left;
-  background: #fff8ed;
 }

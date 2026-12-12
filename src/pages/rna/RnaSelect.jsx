@@ -233,17 +233,12 @@ const RnaSelect = ({ style }) => {
    if (allSet && dtXsel[0]?.length) {
      rGlobs.validSelection=true
      const header=['Diagnosis','Diagnosis_selected','Sex','Sex_selected','Age','Age_selected',
-       'Ancestry','Ancestry_selected','Brain_Region','Brain_Region_selected',
+       'Race','Race_selected','Brain_Region','Brain_Region_selected',
        'Datasets','Datasets_selected','Protocols','Protocols_selected']
      const subsets=getFilterSet('subset')
      if (subsetCounts.size>1) {
        header.push('DatasetSubset','Subset_selected')
        sscols.push([...subsetCounts.keys()].sort().map(name=>[name, Number(!subsets.size || subsets.has(name))]))
-     }
-     const flagged=dtXsel[0].filter(row=>row[6]).map(row=>[row[1],row[6]])
-     if (flagged.length) {
-       header.push('SAMPLE_ID','sample_flags')
-       sscols.push(flagged)
      }
      selectionSheet=[header]
      arraySMerge(selectionSheet, sscols)

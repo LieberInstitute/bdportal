@@ -37,8 +37,7 @@ const dbpasswd = process.env.DB_PASS;
 let auth_srv = process.env.AUTH_SRV || 'https://192.168.77.16:6443'; //where to send the auth request, "/auth" will be appended
 let dbserver = process.env.DB_SRV;
 let r_filedir='/dbdata/cdb/r_staging'; //default on srv16
-let d_filedir='/ssd/dbdata/h5base'; //default on srv16
-let mail_url = 'http://192.168.77.16:1244/';
+let d_filedir='/ssdata/dbdata/h5base'; //default on srv16
 
 if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
     if (!dbserver) dbserver='gdebsrv';
@@ -53,7 +52,6 @@ if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
            r_filedir="/ssdata/postgresql/r_staging";
            d_filedir="/data1/postgresql/h5base";
        }
-    mail_url = 'http://gdebsrv:14244/';
     if (!process.env.AUTH_SRV) auth_srv= 'http://192.168.2.2:16600'; //no ssl in my LAN tests
 } else { //LIBD devel, or server, or aws
   if (!dbserver) dbserver='192.168.77.16';
@@ -75,7 +73,7 @@ d_filedir = process.env.BDPORTAL_H5BASE || d_filedir;
 // AUTH_URL overrides the full endpoint (e.g. http://127.0.0.1:4017/ to reach node_auth on
 // loopback without the TLS wrapper on 6443); otherwise "/auth" is appended to AUTH_SRV
 const auth_url = process.env.AUTH_URL || `${auth_srv}/auth`;
-db.clog(`db ${dbuser}@${dbserver} (${r_filedir}), mail url: ${mail_url}, auth: ${auth_url}`)
+db.clog(`db ${dbuser}@${dbserver} (${r_filedir}), auth: ${auth_url}`)
 
 const jwt_shh =  process.env.JWTSHH
 const localAuthEnabled = process.env.DEV_AUTH !== '0' &&
@@ -152,7 +150,8 @@ async function requirePortalAccess(token, res, expectedLogin) {
 // ----------------------------------
 // parsers for POST data
 // -- bodyParser functionality now built in express 4.16+
-app.use(express.json()); //parse JSON-encoded POST requests
+// one RNA selection can contain all sequencing IDs in the metadata bundle
+app.use(express.json({limit:'1mb'}));
 //to allow parsing of url-encoded POST requests (application/x-www-form-urlencoded):
 app.use(express.urlencoded({ extended: true }));
 //extend : false -- means only strings and arrays are being parsed
@@ -257,121 +256,68 @@ app.post('/auth', async (req, res) => {
   }
 });
 
-/* once authentication took place, authres.data.token will be stored
- by the client and sent as req.token (or req.authorization) with every
- future restricted/sensitive request, so the request should be validated
- like this:
-app.post('/status', (req, res)=> {
-    const jwt_token = req.headers.authorization;
-    let username = req.body.username; // does not matter
-    try {
-      // override username with the one in the encoded token
-      const decoded_token = jwt.verify(jwt_token, jwt_shh);
-      username = decoded_token; //override prev given username
-    } catch(err) {
-      res.status(403).send("EMPLOYEE: Unauthorized Access /employee AUTH");
-      return;
-    }
-   ...
-  });
-*/
-
-function sendMail( mobj, res ) {
-  //mobj must have {from: 'webapp@libd.org', to: 'email', subject: 'subject', msg: 'msg'}
-  if (!mobj.from) mobj.from='webapps@libd.org';
-  axios.post(mail_url, mobj).then(ares=> {
-    if (res) res.status(200).json(ares.data);
-  }).catch((err) => {
-    console.log("mail err:", err);
-    if (res) res.status(500).json({ message: err });
-  });
+function validSamples(samples) {
+  return Array.isArray(samples) && samples.length && new Set(samples).size===samples.length &&
+    samples.every(id=>typeof id==='string' && /^[A-Za-z0-9_.+-]{1,240}$/.test(id))
 }
 
-app.post('/mail', (req, res) => {
-  //console.log("received mail request:", req.body)
-  sendMail(req.body, res);
-});
+function validGenes(genes) {
+  return Array.isArray(genes) && genes.every(name=>
+    typeof name==='string' && /^[A-Za-z0-9_./+-]{1,24}$/.test(name))
+}
 
+function requestGenes(genes) {
+  if (genes==null || genes==='') return []
+  return typeof genes==='string' ? [...new Set(genes.split(',').map(s=>s.trim()))] : null
+}
 
-app.post('/pgdb/useracc', (req, res) => {
-  let uname=normalizeLogin(req.body.username);
-  if (uname.length===0) {
-    res.status(500).send({ error: ':user error', message: "empty user name" });
-    return;
+function expressionResult(res) {
+  return (err,rows)=>{
+    if (!err && rows?.[1]?.[0]) return res.json(rows)
+    // expose actionable PL/R validation messages without internal paths or SQL
+    const message=err?.detail?.trim().replace(/^Error: /,'') || ''
+    if (/^No (gene|transcript|exon|junction) features( of [a-z0-9_. -]+)? match the gene list \([a-z0-9_./+, -]+\)$/i.test(message) ||
+        /^Select one dataset for exon or junction exports\.$/.test(message) ||
+        /^Some requested gene symbols are missing from the expression store\.$/.test(message) ||
+        /^Multiple GENCODE loci for [a-z0-9_./+, -]+\. Plot unique symbols or export individual loci\.$/i.test(message) ||
+        /^Some selected samples are no longer available\. Refresh the portal and select again\.$/.test(message))
+      return res.status(422).json({message:message.slice(0,500)})
+    res.status(500).json({message:'Could not prepare the requested expression data. Please retry.'})
   }
-  db.query("select login from useracc where login=$1", [uname],
-      (err, dbrows)=>{
-      if (err) {
-            res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
-          }
-      else {
-            res.json(dbrows);
-      }
-  });
-});
+}
 
-
-app.post('/pgdb/gcheck', (req, res) => {
-   let body=req.body
-   let dtype=body.dtype
-   let glst=body.genelist
-   let annset=body.annset || 'gencode25'
-   //console.log( "received glst as:", glst )
-   if (glst.length===0) res.status(500).send(
-       { error: ':user error', message: " empty gene list provided"}
-      )
-   db.query("select g.id, g.gene_id, g.name, g.type from ann_dsets a, genes g "+
-      ` where a.name ILIKE '${annset}%' and g.name=ANY($1)`, [ glst ]
-            , (err, dbrows)=>{
-      if (err) {
-        res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
-      }
-      else {
-        res.json(dbrows);
-      }
-   });
-});
-
-app.post('/pgdb/adl', async (req, res) => {
-   if (!await requirePortalAccess(req.body?.tok, res)) return;
-   let body=req.body
-   let feature=body.feature || 'g';
-   feature=feature.charAt(0).toLowerCase(); // 'g', 't', 'e', 'j' or 'm'
-   let filetype=body.filetype || 'rse';
-   let fxt = filetype.charAt(0).toLowerCase()=='r' ? '' : filetype.charAt(0).toLowerCase();
-   let glst=body.genes
-   console.log(` >>> got rse dl request for ${body.samples.length} samples, genes:`, glst)
-   let fname=body.fname;
-   //let glst=req.boby.genes;
-   const garr=(glst)?glst.split(',') : []
-   let dtype=body.dtype || 'counts'; //can also be 'meta' for metadata only
-   let sarr=body.samples;
-   if (sarr.length===0) res.status(500).send(
-       { error: ':user error', message: " empty sample list provided"}
-   )
-   //const glst=['RIN2A','GRIN2B','SP4']
-   const qry=(glst) ? "select save_rse($1, $2, 1, $3, $4, $5, $6)" :
-   "select save_rse($1, $2, 1, '{}', $3, $4, $5)";
-   const qparms=(glst) ? [fname, sarr, garr, feature, dtype, fxt ] :
-                         [fname, sarr, feature, dtype, fxt ] ;
-   // [fname, sarr, glst, feature, dtype, fxt ]
-   db.query(qry, qparms
-            , (err, dbrows)=>{
-
-      if (err) {
-        //console.log( "pdgb/adl error: ", err)
-        res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
-      }
-      else {
-        //console.log( "pdgb/adl response: ", dbrows)
-        res.json(dbrows);
-      }
-   });
+app.post('/pgdb/gcheck', (req,res)=>{
+  const {genelist,annset='gencode25'}=req.body || {}
+  if (!validGenes(genelist) || !genelist.length || typeof annset!=='string' || !/^[a-z0-9.]+$/i.test(annset))
+    return res.status(400).json({message:'Enter a list of valid gene symbols.'})
+  db.query('select g.id,g.gene_id,g.name,g.type from genes g join ann_dsets a on a.id=g.ann_dset_id '+
+    'where a.name ilike $1 and upper(g.name)=any($2) order by g.id',
+    [annset+'%',genelist.map(g=>g.toUpperCase())], (err,rows)=>{
+      if (err) return res.status(500).json({message:'Could not check the gene list.'})
+      res.json(rows)
+    })
 })
 
+app.post('/pgdb/adl', async (req,res)=>{
+  if (!await requirePortalAccess(req.body?.tok,res)) return
+  const {feature='g',filetype='rda',dtype='counts',samples,fname}=req.body
+  const genes=requestGenes(req.body.genes)
+  const allowed={g:['counts','rpkm'],t:['tpm'],e:['counts','rpkm'],j:['counts','rpkm','rp10m'],m:['meta']}
+  if (!validSamples(samples) || !validGenes(genes) || typeof feature!=='string' ||
+      !Object.hasOwn(allowed,feature) || !allowed[feature].includes(dtype))
+    return res.status(400).json({message:'Check the selected samples, feature, assay and genes.'})
+  if (typeof fname!=='string' || fname.length>240 || !stagedExport.test('r1/'+fname) ||
+      !['rda','csv','csv.gz','tsv','tsv.gz'].includes(filetype) || !fname.endsWith('.'+filetype) ||
+      (feature==='m' && filetype==='rda'))
+    return res.status(400).json({message:'Use a short file name without slashes or special characters.'})
+  const format=filetype==='rda' ? '' : filetype[0]
+  db.query('select save_rse($1,$2,1,$3,$4,$5,$6)',[fname,samples,genes,feature,dtype,format],expressionResult(res))
+})
 
 app.post('/ulog', async (req, res) => {
-  const {user, action, dtype, dsets, reqtext} = req.body;
+  const user=await requirePortalAccess(req.body?.tok,res)
+  if (!user) return
+  const {action, dtype, dsets, reqtext} = req.body;
   // genotype access records are written with the accepted job in one transaction
   if (action === 'req_geno') return res.status(400).send('Use the genotype request endpoint.');
   try {
@@ -393,47 +339,15 @@ app.use('/gtreq', genotype.routes({
   hasPortalAccess: userHasAccess
 }))
 
-app.post('/pgdb/plotdl', (req, res) => {
-  let body=req.body
-  let feature=body.feature || 'g';
-  feature=feature.charAt(0).toLowerCase();
-  // let filetype=body.filetype || 'json'; // plotly JSON
-  //let fxt = filetype.charAt(0).toLowerCase()=='r' ? '' : filetype.charAt(0).toLowerCase();
-  let glst=body.genes //expect as string, comma delimited list
-  //console.log(" received req.body:", body, "   glst=", glst)
-  let plotType=body.plotType; //which plot: 'age', 'box-gene', 'box-region', ...
-  //let glst=req.boby.genes;
-  const garr=(glst)?glst.split(',') : []
-  if (plotType.indexOf('qc')<0) { // most plots require a gene list, except maybe QC plots?
-    if (garr.length===0)
-      res.status(500).send( { error: ':user error', message: " no gene list provided!"} )
-  }
-  //let dtype=body.dtype || 'counts';
-  let sarr=body.samples;
-  if (sarr.length===0) res.status(500).send(
-      { error: ':user error', message: " empty sample list provided"}
-  )
-  const qry=(glst) ? "select save_plot($1, $2, 1, $3, $4)" :
-  "select save_plot($1, $2, 1, '{}', $3)";
-  const qparms=(glst) ? [plotType, sarr, garr, feature ] :
-                        [plotType, sarr, feature ] ;
-  // [fname, sarr, glst, feature, dtype, fxt ]
-  db.query(qry, qparms
-           , (err, dbrows)=>{
-     if (err) {
-       res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
-     }
-     else {
-       //console.log( "pdgb/adl response: ", res)
-       res.json(dbrows);
-     }
-  });
+app.post('/pgdb/plotdl', (req,res)=>{
+  const {plotType,samples,feature='g'}=req.body || {}
+  const genes=requestGenes(req.body?.genes)
+  const limits={age:5,'box-gene':8,'box-region':1}
+  if (typeof plotType!=='string' || !Object.hasOwn(limits,plotType) || feature!=='g' ||
+      !validSamples(samples) || !validGenes(genes) || !genes.length || genes.length>limits[plotType])
+    return res.status(400).json({message:'Check the plot type, samples and gene list.'})
+  db.query('select save_plot($1,$2,1,$3,$4)',[plotType,samples,genes,feature],expressionResult(res))
 })
-
-function errorHandler(err, req, res, next) {
-  res.status(500)
-  res.render('error', { error: err })
-}
 
 function notImplemented(req, res) {
  res.json({ route: req.path, status: "NOT IMPLEMENTED"} ); //just show the request object
@@ -441,12 +355,13 @@ function notImplemented(req, res) {
 
 const qry_rna_dsets=`with dsbr as (select distinct dataset_id as ds_id, p.id as p_id
   FROM exp_rnaseq e, samples s, subjects p
-  WHERE e.dropped is not true and e.s_id=s.id and s.subj_id = p.id ),
+  WHERE e.dropped is not true and e.s_id=s.id and s.subj_id=p.id
+    and p.dropped is not true and p.sex is not null and p.race is not null ),
 dxc as (select ds_id, dx_id, count(*) as bc from dsbr, subjects p
      where p_id=p.id group by 1,2 order by 1 ),
  dxsum as (select ds_id, array_agg(dx || ':' || bc::text order by dx.id) as dxs,
    sum(bc) as brcount from dxc, dx where dx_id=dx.id group by 1 ),
-ac as (select ds_id, case when age<=0 then 0 when age<=15 then 1  else 2 end as agebin,
+ac as (select ds_id, case when age<0 then 0 when age<16 then 1  else 2 end as agebin,
      count(*) as bc from dsbr, subjects p where p_id=p.id group by 1,2 order by 1 ),
  asum as (select ds_id, array_agg(case agebin when 0 then 'fetal' when 1 then 'child' else 'adult' end
       || ':' || bc::text order by agebin) as agebins from ac group by 1 order by 1 ),
@@ -456,14 +371,11 @@ racec as (select ds_id, race, count(*) as bc from dsbr, subjects p
    from racec group by 1 )
 select d.id, d.name, dxs as "Dx", ancestry as "ancestry", agebins, brcount as "#subjects"
  from dxsum dx, asum a, racesum r, datasets d where d.id=dx.ds_id
-   and r.ds_id=d.id and a.ds_id=dx.ds_id`
+   and r.ds_id=d.id and a.ds_id=dx.ds_id and d.active order by d.id`
 
 function queryDatasets(res, dtype) {
-   let parms=[];
-   if (dtype && dtype.length) parms=dtype;
-  //if (dtype) { qry+=" where dtype = $1"; parms=[dtype]; }
-  //qry+="  order by 1"
-  db.query(qry_rna_dsets, parms, (err, dbrows)=>{
+  if (dtype && dtype!=='rnaseq') return res.status(400).send('Expected rnaseq.')
+  db.query(qry_rna_dsets, [], (err, dbrows)=>{
     if (err) {
       res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
     }
@@ -473,21 +385,15 @@ function queryDatasets(res, dtype) {
  });
 }
 
-async function queryDx(res) {
-  //should return res.json(something)? async.watefall maybe?
-  //find examples for running queries
-  const pool = new Pool(db_creds);
-  const now = await pool.query("SELECT NOW()");
-  await pool.end();
-  return now;
-}
-
-function queryDsetList(res, dtype) {
+function queryDsetList(res, dtype='rnaseq') {
+  if (!['rnaseq','dnam','wgs'].includes(dtype)) return res.status(400).send('Unknown experiment type.')
   const dslstqry=`SELECT d.name, case when d.public is true then 1 else 0 end as public,
-  d.id, COUNT(*) as num_samples FROM exp_${dtype} x, datasets d
-  WHERE x.dataset_id = d.id AND x.dropped is not TRUE and dtype='${dtype}'
+    d.id, COUNT(*) as num_samples FROM exp_${dtype} x join datasets d on d.id=x.dataset_id
+    join samples s on s.id=x.s_id join subjects p on p.id=s.subj_id
+    WHERE d.active AND x.dropped is not true AND p.dropped is not true
+      AND p.sex is not null AND p.race is not null AND d.dtype=$1
   GROUP BY 3 ORDER BY 3`;
-  db.query(dslstqry, [], (err, dbrows)=>{
+  db.query(dslstqry, [dtype], (err, dbrows)=>{
     if (err) {
       res.status(500).send({ error: err.severity+': '+err.code, message: err.message })
     } else {

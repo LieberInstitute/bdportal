@@ -17,8 +17,7 @@ import axios from 'axios'
 
 export const navRoutes = {
   brsel: [1, "Brain Set Builder", ["matrix", "Select"], ["browse", "Browse"]],
-  //rna: [2, "Bulk RNAseq", ["sel", "Select"], ["exp", "Explore"], ["rep", "Reports"]],
-  rna: [2, "Bulk RNAseq", ["sel", "Select"], ["exp", "Explore"] ] ,
+  rna: [2, "Bulk RNAseq", ["sel", "Select"], ["exp", "Explore"], ["rep", "Counts"]],
   dnam: [3, "DNA methylation"],
   lrna: [4, "long RNAseq"],
   default: 'brsel'
@@ -202,7 +201,8 @@ export function Header({ page, tab }) {
   const section = page === 'genotype' || Array.isArray(navRoutes[page]) ? page : navRoutes.default
   const [, title, ...tabs] = navRoutes[section] || [0, 'Genotype request']
   const currentTab = tab || tabs[0]?.[0]
-  const guide = `${APP_BASE_URL}bdportal.readme.html${tabs.length ? `#${section}-${currentTab}` : ''}`
+  const anchor = tabs.length ? `${section}-${currentTab}` : section === 'genotype' ? 'genotype' : 'access'
+  const guide = `${APP_BASE_URL}bdportal.readme.html#${anchor}`
 
   return (
     <header class="navheader noselect">

@@ -21,7 +21,7 @@ export function blendRGBColors(c0, c1, p) {
 export function rowCSV(row) {
     let r = '';
     for (let j = 0; j < row.length; j++) {
-        let val = row[j] === null ? '' : row[j].toString();
+        let val = row[j] == null ? '' : row[j].toString();
         if (row[j] instanceof Date) {
             val = row[j].toLocaleString();
         }
@@ -40,7 +40,7 @@ export function rowCSV(row) {
 export function rowTSV(row) {
     let r = '';
     for (let j = 0; j < row.length; j++) {
-        let val = row[j] === null ? '' : row[j].toString();
+        let val = row[j] == null ? '' : row[j].toString();
         if (row[j] instanceof Date) {
             val = row[j].toLocaleString();
         }
@@ -56,8 +56,8 @@ export function rowTSV(row) {
 
 export async function saveFile(fdata, fname, mimeType) {
         if (!mimeType)
-           mimeType="text/plain:charset-utf-8";
-        const blob = new Blob( [ fdata ], { type: mimeType }); // "text/plain:charset-utf-8" ?
+           mimeType="text/plain;charset=utf-8";
+        const blob = new Blob( [ fdata ], { type: mimeType }); // "text/plain;charset=utf-8" ?
         const a = document.createElement('a');
         a.download = fname;
         a.href = URL.createObjectURL(blob);

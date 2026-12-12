@@ -60,15 +60,29 @@ async function collectAddon(cfg, product, spec, roster, eligible, work, payload,
   return report
 }
 
-async function donorInventory(query, donors) {
+async function donorInventory(query, donors, portal, split) {
   const sql=`select s.brint,s.genotype_id,i.geno_id,i.brint as mapped,i.gt_check,i.batch,
       i.preferred,i.call_rate,i.arr_type,i.arr_ver from subjects s
     left join gt_info i on i.geno_id=s.genotype_id where s.brint=any($1::int[])
     order by s.brint`
-  return (await query(sql,[donors.map(br=>Number(br.slice(2)))])).rows
+  const ids=donors.map(br=>Number(br.slice(2)))
+  const rows=(await query(sql,[ids])).rows
+  // on DEV also require the same preferred donor, assay and batch in the live portal
+  const current=await portal.query(split ?
+    `select s.brint,s.genotype_id,g."array" as batch from subjects s
+     join gt_inventory g on g."BrNum"=s.brnum and g."genoID"=s.genotype_id
+     where s.brint=any($1::int[]) and s.genotyped and s.dropped is not true
+       and g.preferred='yes'` :
+    `select brint,genotype_id from subjects
+     where brint=any($1::int[]) and genotyped and dropped is not true`,[ids])
+  const active=new Map(current.rows.map(r=>[r.brint,r]))
+  return rows.filter(r=>{
+    const donor=active.get(r.brint)
+    return donor && donor.genotype_id===r.genotype_id && (!split || donor.batch===r.batch)
+  })
 }
 
-async function extract(job,cfg,dir,query) {
+async function extract(job,cfg,dir,query,portal,authorized) {
   const releaseFile=path.join(cfg.release,'release.json')
   const mapping=path.join(cfg.genobase,'geno2brnum.tab')
   if (await sum(releaseFile) !== job.spec.release || cfg.releaseHash !== job.spec.release)
@@ -78,7 +92,7 @@ async function extract(job,cfg,dir,query) {
   const spec=job.spec
   const eligible=new Map(Object.entries({...release.roster.addonAssays,...release.roster.assays})
     .map(([assay,a])=>[a.brnum,{assay,brnum:a.brnum,batch:a.batch}]))
-  const inventory=await donorInventory(query,spec.brnums)
+  const inventory=await donorInventory(query,spec.brnums,portal,!!cfg.database)
   const checked=new Map(inventory.map(row=>['Br'+String(row.brint).padStart(4,'0'),row]))
   const omitted={}
   for (const br of spec.brnums) {
@@ -101,7 +115,8 @@ async function extract(job,cfg,dir,query) {
   const payload=path.join(work,'payload')
   await fs.mkdir(payload)
   try {
-    const manifest={job:job.id,release:release.release,request:spec,products:{}}
+    const manifest={job:job.id,release:release.release,scope:cfg.scope,intervals:cfg.intervals,
+      request:spec,products:{}}
     const imputed=spec.products.filter(p=>['vcf','bcf','pgen'].includes(p))
     const verified=spec.brnums.filter(br=>eligible.has(br))
     if (imputed.length && verified.length) {
@@ -138,11 +153,11 @@ async function extract(job,cfg,dir,query) {
     await run('tar',['-cf',archive,'-C',payload,'.'])
     if ((await fs.stat(archive)).size > cfg.maxArchiveBytes) throw new Error('Archive exceeds configured limit')
     // archive creation can be long, so recheck inputs and access before publishing
-    if (JSON.stringify(await donorInventory(query,spec.brnums)) !== JSON.stringify(inventory))
+    if (JSON.stringify(await donorInventory(query,spec.brnums,portal,!!cfg.database)) !== JSON.stringify(inventory))
       throw new Error('Donor inventory changed during extraction')
     if (await sum(mapping) !== release.mapping || await sum(releaseFile) !== job.spec.release)
       throw new Error('Release inputs changed during extraction')
-    if (!await permitted(query,job.login)) throw new Error('Permission revoked')
+    if (!await authorized()) throw new Error('Permission revoked')
     await fs.rename(archive,path.join(dir,'download.tar'))
   } finally {
     await fs.rm(work,{recursive:true,force:true})
@@ -151,8 +166,11 @@ async function extract(job,cfg,dir,query) {
 
 // A session advisory lock serializes srv16 workers and is released on disconnect.
 // A running job left by a stopped worker can be recovered from its persisted spec.
-async function tick(client,cfg,notify) {
+async function tick(client,cfg,notify,portal=client) {
+  if (cfg.database && portal===client) throw new Error('Separate primary database required')
   const query=(sql,args)=>client.query(sql,args)
+  const allowed=async login=>await permitted(query,login) &&
+    (portal===client || (await portal.query('select 1 from useracc where login=$1',[login])).rowCount===1)
   const lock=await query("select pg_try_advisory_lock(hashtext('bdportal-genotype-worker')) as owned")
   if (!lock.rows[0].owned) return false
   try {
@@ -167,7 +185,7 @@ async function tick(client,cfg,notify) {
     if (due.rowCount) {
       const job=due.rows[0]
       try {
-        await notify(job)
+        if (await allowed(job.login)) await notify(job)
         await query('update genotype_job set notified=true where id=$1',[job.id])
       } catch {
         await query("update genotype_job set notify_after=now()+interval '5 minutes' where id=$1",[job.id])
@@ -177,11 +195,12 @@ async function tick(client,cfg,notify) {
     const next=await query("select * from genotype_job where state in ('queued','running') order by created_at limit 1")
     if (!next.rowCount) return false
     const job=next.rows[0]
+    const authorized=()=>allowed(job.login)
     await query("update genotype_job set state='running' where id=$1",[job.id])
     const dir=path.join(cfg.spool,job.id)
     let state='ready', detail=null
     try {
-      if (!await permitted(query,job.login)) throw new Error('Permission revoked')
+      if (!await authorized()) throw new Error('Permission revoked')
       await fs.mkdir(cfg.spool,{recursive:true,mode:0o700})
       const spool=await fs.stat(cfg.spool)
       if (!spool.isDirectory() || spool.mode & 0o077) throw new Error('Private 0700 spool required')
@@ -191,7 +210,7 @@ async function tick(client,cfg,notify) {
       for (const name of await fs.readdir(dir)) {
         if (/^attempt-[a-zA-Z0-9]+$/.test(name)) await fs.rm(path.join(dir,name),{recursive:true})
       }
-      await extract(job,cfg,dir,query)
+      await extract(job,cfg,dir,query,portal,authorized)
     } catch (err) {
       state='failed'
       detail='Extraction failed. Reference job '+job.id+' for details.'

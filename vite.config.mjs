@@ -46,6 +46,7 @@ export default defineConfig(({ command, mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('/plotly.js-cartesian-dist-min/')) return 'plotly'
             if (id.includes('node_modules')) return 'vendor'
           },
           entryFileNames: `assets/[name]-[hash].js`,

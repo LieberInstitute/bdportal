@@ -115,9 +115,8 @@
   margin-top: 0.35rem;
 }
 
-/* use the dialog's padding on small screens without its inner container gutters */
 .modal-body:has(.genotype-request) > .container-fluid {
-  padding-inline: 0;
+  padding-inline: .5rem;
 }
 
 .modal-content:has(.genotype-request) .modal-footer button[type="submit"]:enabled {
@@ -137,4 +136,14 @@
   .genotype-request-filters label:first-child {
     grid-column: 1 / -1;
   }
+}
+
+.genotype-intervals {
+  columns: 2 10rem;
+  column-gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  font-family: var(--font-family-monospace);
+  font-size: 0.86em;
+  line-height: 1.65;
 }

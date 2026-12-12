@@ -65,7 +65,7 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email,token,onAccessD
 
   async function request() {
     if (busy || !options || !products.length || !donors.length || exceedsLimit || job) return false
-    const spec={brnums:donors.slice().sort(), products:products.slice().sort()}
+    const spec={brnums:donors.slice().sort(), products:products.slice().sort(), release:options.release}
     if (imputed) Object.assign(spec,{mafPopulation:population, mafMin:Number(percent)/100,
       combinedR2Min:Number(r2), allowGuarded:guard})
     const key=JSON.stringify(spec)
@@ -96,8 +96,15 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email,token,onAccessD
           </div>
         ) : (
           <>
-            <p class="genotype-request-count">{donors.length} selected donors</p>
+            <p class="genotype-request-count">{donors.length} selected {donors.length===1 ? 'donor' : 'donors'}</p>
             {options?.scope && <p class="genotype-request-scope" role="status">{options.scope}</p>}
+            {options?.intervals?.length>0 && <details class="genotype-request-help">
+              <summary>View covered intervals</summary>
+              <p>Coordinates are 1-based and include both endpoints. Filters can remove variants within these intervals.</p>
+              <ul class="genotype-intervals">
+                {options.intervals.map(region=><li key={region}>{region}</li>)}
+              </ul>
+            </details>}
             {exceedsLimit && <p class="genotype-request-alert" role="alert">
               This selection exceeds the genotype request limit of {maxDonors} {maxDonors === 1 ? 'donor' : 'donors'}.
             </p>}
@@ -118,6 +125,7 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email,token,onAccessD
                     ))}
                   </div>
                 </fieldset>
+                {!products.length && <p role="status">Choose at least one format.</p>}
                 {imputed && <fieldset disabled={busy}>
                   <legend>Imputed variant filters</legend>
                   <div class="genotype-request-filters">
@@ -136,15 +144,20 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email,token,onAccessD
                         onInput={e => setR2(e.currentTarget.value)} />
                     </label>
                   </div>
+                  {percent!=='' && Number(percent)>=0 && Number(percent)<=50 &&
+                    <p class="genotype-maf" role="status">{Number(percent)===0 ? 'Optional MAF filter off' :
+                      `${percent}% MAF = ${Number((Number(percent)/100).toPrecision(12))}`}</p>}
                   <label class="genotype-request-guard">
                     <input type="checkbox" checked={guard} onChange={e => setGuard(e.currentTarget.checked)} />
                     Include guard-flagged variants
                   </label>
                   <details class="genotype-request-help">
                     <summary>How the filters work</summary>
-                    <p>The source release uses saved imputation batch frequencies. In ten diploid donors with complete dosage,
+                    <p>Source MAF uses pooled batch frequencies. Selected MAF uses nonmissing dosages.
+                      In ten diploid donors with complete dosage,
                       1% corresponds to 0.2 minor-allele copies.</p>
-                    <p>Combined R2 is weighted across batches represented in your download. The sensitivity setting is 0.4.</p>
+                    <p>Combined R2 is weighted by covered allele count in your download times
+                      p(1 - p), where p is the source batch allele frequency. Use 0.4 for a sensitivity analysis.</p>
                     <p>A contributing batch flags a variant at R2 below 0.3 with at least ten expected minor-allele
                       copies in that source batch. The release requires combined R2 of at least 0.3 and five expected copies.</p>
                   </details>

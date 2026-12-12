@@ -1,0 +1,61 @@
+.rna-download {
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.rna-download .download-heading {
+  margin-bottom: .6rem;
+  color: var(--bd-accent-dark);
+}
+.rna-download label {
+  margin: 0;
+}
+.download-field, .download-item {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.download-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .5rem;
+  margin-block: .55rem;
+}
+.download-options select, .download-field input.frm-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: .2rem .38rem;
+  min-height: 1.95rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+}
+.download-field input.frm-input {
+  flex: 1;
+}
+.rna-download [role] {
+  margin-block: .4rem;
+}
+.download-item {
+  border-top: 1px solid var(--bd-line);
+  padding-block: .34rem;
+}
+.download-item > div {
+  flex: 1;
+  min-width: 0;
+}
+.download-item small {
+  display: block;
+  line-height: 1.25;
+  font-size: .88em;
+}
+.rna-download .btn {
+  flex: 0 0 auto;
+  font-size: inherit;
+}
+.rna-download .btn-link {
+  padding-inline: .12rem;
+}

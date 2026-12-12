@@ -21,12 +21,12 @@ operational docs live in `docs/`:
 
 - ASCII only in code, docs and commit messages. No AI attribution trailers.
 - Do not commit `server/.env` (excluded via `.git/info/exclude`) or paste its
-  values anywhere. Root `.env` is tracked; `deploy.sh` rewrites its commit
-  hash/date lines.
+  values anywhere. Root `.env` is tracked. `deploy.sh` exports build metadata
+  for the build process without modifying it.
 - Frontend calls same-origin `/api`; never bake `srv16` hostnames or raw
   middleware ports into bundles.
 - Keep the bundled JSON shape and `loadData()` in `src/comp/RDataCtx.jsx` in
-  sync with `dnam-pull4webapp.pl`; run the generator, validate, then gzip.
+  sync with `dnam-pull4webapp.pl`. Run `./refresh-data.sh` on srv16.
 - Data problems (missing demographics, unknown enum values) are fixed upstream
   in the dbwrk ETL or filtered by the generator with a stderr warning; never
   invent placeholder categories in the webapp.

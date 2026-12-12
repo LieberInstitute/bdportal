@@ -9,7 +9,7 @@ cd server
 npm ci
 ```
 
-`server/.env` is required for local development and must stay private. It provides database connection values, JWT secret, optional development login credentials, and service overrides such as `AUTH_SRV`, `DEV_PORT`, and `DDL_BASEURL`.
+`server/.env` is required for local development and must stay private. It provides database connection values, JWT secret, optional development login credentials, and service overrides such as `AUTH_URL`, `DEV_PORT` and `GENOTYPE_CONFIG`.
 
 ## Commands
 
@@ -43,4 +43,6 @@ Expected healthy responses:
 - Browser clients should reach this middleware through same-origin `/api` paths, not direct `:4095` production URLs.
 - `/auth` supports local dummy auth only outside production-like hosts when `testUser`, `testPass`, and `JWTSHH` are configured.
 - Production auth is server-side through the WebAuth proxy, with `useracc` checked before forwarding credentials.
-- `/rstaging/:fpath` and `/stdata/:fpath` use readability checks before sending files and distinguish `404`, `403`, and `500` failure modes.
+- Anonymous users can generate expression plots and retrieve only the staged plot JSON through GET /rstaging/:fpath.
+- POST /pgdb/adl, POST /rstaging and POST /stdata require a valid token and current portal membership. Degradation files use a fixed allowlist.
+- POST /gtreq, options, status and download require current membership and genotype level 2. The worker handles notifications. See [genotype jobs](../docs/genotype-download.md).

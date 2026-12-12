@@ -19,7 +19,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   await db.connect()
   t.after(()=>db.end())
   assert.equal((await db.query('show data_directory')).rows[0].data_directory,path.join(root,'pg'))
-  const accountSchema='create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text)'
+  const accountSchema='create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text,dsets text[])'
   const genotypeSchema=await fs.readFile(path.join(__dirname,'../genotype/schema.sql'),'utf8')
   await db.query(accountSchema)
   await db.query("insert into useracc(login) values ('tester')")
@@ -27,16 +27,19 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   await db.query("insert into useracc(login) values ('other')")
   assert.deepEqual((await db.query('select level from useracc order by login')).rows,[{level:1},{level:1}])
   await assert.rejects(db.query("update useracc set level=3 where login='tester'"), {code:'23514'})
-  const inventoryFixture=`create table subjects(brint int,genotype_id text);
+  const inventoryFixture=`create table subjects(brint int,genotype_id text,genotyped bool default true,dropped bool);
     create table gt_info(geno_id text,brint int,preferred bool,gt_check bool,batch text,
                          call_rate float,arr_type text,arr_ver text);
+    alter table subjects add column brnum text generated always as ('Br'||lpad(brint::text,4,'0')) stored;
+    create view gt_inventory as select geno_id as "genoID",batch as "array",
+      'Br'||lpad(brint::text,4,'0') as "BrNum",case when preferred then 'yes' else 'no' end as preferred from gt_info;
     insert into subjects values (763,'chip0'),(1000,'chip1');
     insert into gt_info values ('chip0',763,true,true,'A',.987,'test','1'),
                                ('chip1',1000,true,null,'A',.994,'test','1')`
   await db.query(inventoryFixture)
   const config={release:path.join(root,'release'),genobase:root,retentionHours:72,
     spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
-    products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
+    products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',intervals:['chr1:1-10'],maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
     releaseHash:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'release/release.json'))).digest('hex')}
   const secret=crypto.randomBytes(32).toString('hex')
   const tok=jwt.sign('tester',secret)
@@ -79,7 +82,11 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   config.maxDonors=100
   for (const patch of [{mafMin:'.1'},{combinedR2Min:.29},{products:['x']},{brnums:[]},{mafPopulation:'batch'}])
     assert.equal((await post('',{...spec,...patch})).status,400)
-  assert.equal((await (await post('/options',{tok})).json()).scope,'Synthetic DEV pilot')
+  const options=await (await post('/options',{tok})).json()
+  assert.equal(options.scope,'Synthetic DEV pilot')
+  assert.deepEqual(options.intervals,config.intervals)
+  assert.equal(options.release,config.releaseHash)
+  assert.equal((await post('',{...spec,release:'stale'})).status,409)
   const [first,retry]=await Promise.all([post('',spec),post('',spec)])
   assert.equal(first.status,202)
   const id=(await first.json()).id
@@ -99,6 +106,8 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   await fs.writeFile(archive,Buffer.from(await fetched.arrayBuffer()))
   const unpack=name=>execFileSync('tar',['-xOf',archive,'./'+name])
   const manifest=JSON.parse(unpack('manifest.json'))
+  assert.deepEqual(manifest.intervals,config.intervals)
+  assert.equal(manifest.scope,config.scope)
   assert.equal(manifest.products.vcf.omitted.Br9998,'unresolved identity')
   assert.equal(manifest.products.vcf.donors[0].callRate,.987)
   assert.equal(manifest.products.typed.donors.length,2)
@@ -173,8 +182,18 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   await fs.writeFile(path.join(stageDir,stage,'other.json'),'{}')
   await fs.writeFile(path.join(h5Dir,degradationFile),'synthetic degradation matrix')
   await fs.symlink(path.join(h5Dir,degradationFile),path.join(stageDir,stage,'Alias.rda'))
-  await db.query(`create function save_rse(varchar,varchar[],integer,varchar[],varchar,varchar,varchar)
-    returns text language sql as $$select '${expressionFile}'::text$$`)
+  await db.query(`create table ann_dsets(id int, name text);
+    create table genes(id int, gene_id text, name text, type text, ann_dset_id int);
+    insert into ann_dsets values(1,'Gencode25.core');
+    insert into genes values(1,'gene1','Test.1','test',1),(2,'gene2','EMPTY','test',1);
+    create function save_rse(varchar,varchar[],integer,varchar[],varchar,varchar,varchar)
+    returns text language plpgsql as $$
+    begin
+      if $4[1]='EMPTY' then
+        raise exception 'R interpreter expression evaluation error' using detail='Error: No gene features match the gene list (EMPTY)';
+      end if;
+      return '${expressionFile}';
+    end $$`)
   const configFile=path.join(root,'genotype-test.json')
   await fs.writeFile(configFile,JSON.stringify({...config,database:{database:pilotDatabase}}))
   const mw=spawn(process.execPath,[path.join(__dirname,'../server.js')],{cwd:root,
@@ -213,6 +232,17 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   assert.equal(await (await mwPost('/authck',authCheck)).text(),'tester')
   assert.equal((await mwPost('/authck',{...authCheck,username:'other'})).status,403)
   assert.equal((await mwPost('/pgdb/adl',exportSpec)).status,200)
+  assert.equal((await mwPost('/pgdb/adl',{...exportSpec,tok:''})).status,403)
+  for (const invalid of [{samples:[]},{samples:['R1','R1']},{genes:'A,,B'},{fname:'../test.rda'},
+    {feature:'t',dtype:'counts'},{feature:'m',dtype:'meta'}])
+    assert.equal((await mwPost('/pgdb/adl',{...exportSpec,...invalid})).status,400)
+  assert.equal((await mwPost('/pgdb/plotdl',{samples:['R1'],genes:'A,B',plotType:'box-region'})).status,400)
+  const error=await mwPost('/pgdb/adl',{...exportSpec,genes:'EMPTY'})
+  assert.equal(error.status,422)
+  assert.equal((await error.json()).message,'No gene features match the gene list (EMPTY)')
+  assert.equal((await mwPost('/ulog',{user:'other',action:'explore'})).status,403)
+  assert.equal((await mwPost('/ulog',{tok,user:'other',action:'explore',reqtext:'synthetic-log'})).status,200)
+  assert.equal((await db.query("select login from userlog where reqtext='synthetic-log'")).rows[0].login,'tester')
   assert.equal((await stagedGet(expressionFile)).status,403)
   assert.equal((await stagedGet(stage+'/other.json')).status,403)
   const plot=await stagedGet(plotFile)
@@ -242,18 +272,59 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   assert.equal((await stagedGet(plotFile)).status,200)
   await db.query("insert into useracc(login) values ('tester')")
 
+  const splitConfig={...config,database:{database:pilotDatabase}}
+  await assert.rejects(tick(pilotDb,splitConfig,notify),/Separate primary/)
+  // the worker independently checks the main account before and after extraction
+  for (const when of ['queued','running']) {
+    const accepted=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
+    assert.equal(accepted.status,202)
+    const {id}=await accepted.json()
+    const remove=()=>db.query("delete from useracc where login='tester'")
+    if (when==='queued') await remove()
+    const pilot={async query(sql,args) {
+      if (sql.includes('from subjects s')) await remove()
+      return pilotDb.query(sql,args)
+    }}
+    await tick(pilot,splitConfig,notify,db)
+    assert.equal((await pilotDb.query('select state from genotype_job where id=$1',[id])).rows[0].state,'failed')
+    await assert.rejects(fs.access(path.join(config.spool,id,'download.tar')))
+    await tick(pilotDb,splitConfig,notify,db)
+    assert.ok(!messages.includes(id))
+    await db.query("insert into useracc(login) values ('tester')")
+  }
   const real=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
   assert.equal(real.status,202)
   const realId=(await real.json()).id
   assert.equal((await db.query('select id from genotype_job where id=$1',[realId])).rowCount,0)
-  assert.equal((await pilotDb.query('select * from userlog')).rowCount,1)
-  await tick(pilotDb,config,notify)
+  assert.equal((await pilotDb.query('select * from userlog')).rowCount,3)
+  await db.query("update subjects set dropped=true where brint=1000")
+  await tick(pilotDb,splitConfig,notify,db)
+  const liveManifest=JSON.parse(execFileSync('tar',['-xOf',path.join(config.spool,realId,'download.tar'),'./manifest.json']))
+  assert.match(liveManifest.products.vcf.omitted.Br1000,/inconsistent/)
+  assert.deepEqual(liveManifest.products.vcf.donors.map(d=>d.assay),['chip0'])
+  await db.query("update subjects set dropped=false where brint=1000")
   assert.equal((await (await realPost('/'+realId+'/status',{tok:mwToken})).json()).state,'ready')
   await db.query("delete from useracc where login='tester'")
   for (const action of ['status','download'])
     assert.equal((await realPost('/'+realId+'/'+action,{tok:mwToken})).status,403)
   assert.equal((await pilotDb.query("select level from useracc where login='tester'")).rows[0].level,2)
-  await tick(pilotDb,config,notify)
+  await tick(pilotDb,splitConfig,notify,db)
+  assert.ok(!messages.includes(realId))
+  // a snapshot can still say preferred after the current mapping has changed
+  await db.query("insert into useracc(login) values ('tester')")
+  for (const change of ["preferred=false","batch='different'","brint=9999"]) {
+    await db.query("update gt_info set "+change+" where geno_id='chip1'")
+    const accepted=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
+    assert.equal(accepted.status,202)
+    const {id}=await accepted.json()
+    await tick(pilotDb,splitConfig,notify,db)
+    const report=JSON.parse(execFileSync('tar',['-xOf',path.join(config.spool,id,'download.tar'),'./manifest.json']))
+    assert.deepEqual(report.products.vcf.donors.map(d=>d.assay),['chip0'])
+    assert.match(report.products.vcf.omitted.Br1000,/inconsistent/)
+    await tick(pilotDb,splitConfig,notify,db)
+    await db.query("update gt_info set preferred=true,batch='A',brint=1000 where geno_id='chip1'")
+  }
+  await db.query("delete from useracc where login='tester'")
   await db.query('alter table useracc add column level smallint not null default 1 check (level in (1,2))')
   await db.query("insert into useracc(login) values ('tester')")
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN})
@@ -307,11 +378,19 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   async function submitDialog(selected) {
     await page.getByRole('button',{name:'Request Genotypes'}).click()
     await page.getByText('Synthetic DEV pilot',{exact:true}).waitFor()
+    const coverage=page.getByText('View covered intervals')
+    await coverage.click()
+    await page.getByText('chr1:1-10',{exact:true}).waitFor()
+    await coverage.click()
     const pop=page.getByLabel('Measure MAF in')
     assert.equal(await pop.inputValue(),'source')
+    await page.getByText('1% MAF = 0.01',{exact:true}).waitFor()
     if (selected) {
       await pop.selectOption('selected')
+      await page.getByLabel('Minimum MAF (%)').fill('0')
+      await page.getByText('Optional MAF filter off',{exact:true}).waitFor()
       await page.getByLabel('Minimum MAF (%)').fill('37.5')
+      await page.getByText('37.5% MAF = 0.375',{exact:true}).waitFor()
     }
     await page.getByRole('button',{name:'Request',exact:true}).click()
     const link=page.getByRole('link',{name:/View job/})
@@ -387,4 +466,49 @@ test('matrix and browse submit authenticated jobs to the same release CLI',{time
   assert.equal(receipt.body.tok,tok)
   assert.equal(receipt.body.file,degradationFile)
   assert.match(receipt.disposition,/attachment.*Astellas_DG\.degradation\.rda/)
+
+  // use the actual Express handlers with the isolated expression fixtures
+  const submissions=[]
+  const downloads=[]
+  await rna.context().route('**/api/pgdb/**',async route=>{
+    const target=new URL(route.request().url()).pathname.split('/api')[1]
+    const body=route.request().postDataJSON()
+    if (target==='/pgdb/adl') submissions.push(body)
+    const response=await mwPost(target,body)
+    await route.fulfill({status:response.status,json:await response.json()})
+  })
+  await rna.context().route('**/api/rstaging',async route=>{
+    const form=new URLSearchParams(route.request().postData())
+    const download=await filePost('/rstaging',form.get('file'),form.get('tok'))
+    downloads.push([download.status,form.get('file'),new URL(route.request().url()).search])
+    await route.fulfill({status:download.status,body:await download.text()})
+  })
+  await rna.locator('#dset .lg-apply').click()
+  await rna.locator('#dx .lg-item').first().click()
+  await rna.locator('#dx .lg-apply').click()
+  await rna.getByRole('button',{name:'Export',exact:true}).click()
+  const genes=rna.locator('#download-genes')
+  const exportGene=rna.getByRole('button',{name:'Download Gene',exact:true})
+  for (const input of ['NOTFOUND','test.1,NOTFOUND',',,']) {
+    await genes.fill(input)
+    await exportGene.click()
+    await rna.locator('.rna-download [role=alert]').waitFor()
+    assert.equal(submissions.length,0)
+    assert.equal(await exportGene.isEnabled(),true)
+  }
+  await genes.fill('EMPTY')
+  await exportGene.click()
+  await rna.getByText('No gene features match the gene list (EMPTY)').waitFor()
+  await genes.fill('TEST.1,test.1')
+  await rna.getByLabel('Values',{exact:true}).selectOption('counts')
+  assert.ok(await rna.getByRole('button',{name:'Download Transcript'}).isDisabled())
+  await exportGene.click()
+  await rna.getByText('Get again',{exact:true}).waitFor()
+  assert.equal(submissions.length,2)
+  assert.equal(submissions[1].genes,'Test.1')
+  assert.equal(submissions[1].dtype,'counts')
+  assert.deepEqual(submissions[1].samples,['R123456'])
+  await rna.getByText('Get again',{exact:true}).click()
+  for (let tries=0;tries<50 && downloads.length<2;tries++) await new Promise(r=>setTimeout(r,50))
+  assert.deepEqual(downloads,[[200,expressionFile,''],[200,expressionFile,'']])
 })

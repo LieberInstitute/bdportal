@@ -135,36 +135,26 @@ to be made available everywhere in the app
   color: #dd1848;
 }
 
-/* preferred button style for this app */
-.app-btn {
-  background-color:#ffffff !important;
-  color:#444;
-  /*padding:0.3rem;*/
-  line-height:95% !important;
-  font-size:95% !important;
-  border:1px solid #efefef !important;
-  padding:4px;
-  margin-top:1px;
-  /* box-shadow: 1px 1px 1px 1px rgba(0, 0, 0, 0.1), 0 1px 1px 0 rgba(0, 0, 0, 0.2);*/
-  -webkit-box-shadow: 1px 1px 2px 0px rgba(0,0,0,0.23);
-  box-shadow: 1px 1px 2px 0px rgba(0,0,0,0.23);
-  border-radius:0 !important;
+/* compact controls match the custom selection lists */
+.app-btn, .app-btn:focus {
+  padding: .32rem .56rem;
+  border: 1px solid var(--bd-line-2) !important;
+  border-radius: var(--bd-radius-sm) !important;
+  background: var(--bd-surface) !important;
+  color: var(--bd-ink-2) !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  font-size: var(--bd-fs-sm);
+  line-height: 1.3;
 }
-/* prevent the annoying outline that stays on after clicking the button */
-.app-btn:focus {
-  background-color:#ffffff !important;
-  outline: none !important;
-  color:#444 !important;
-  line-height:95% !important;
-  font-size:95% !important;
-  border:1px solid #efefef !important;
-  box-shadow: 1px 1px 1px 1px rgba(0, 0, 0, 0.1), 0 1px 1px 0 rgba(0, 0, 0, 0.2) !important;
+.app-btn:focus-visible, .selection-table:focus-visible {
+  outline: 2px solid var(--bd-accent);
+  outline-offset: 2px;
 }
 .app-btn:disabled {
-  color:#4a4a4a !important;
-  background-color:#ccc !important;  
+  color: var(--bd-ink-2) !important;
+  background: var(--bd-surface-2) !important;
+  box-shadow: none;
 }
-
 .app-btn-close, .app-btn-close:focus {
   border:none !important;
   outline: none !important;
@@ -233,14 +223,10 @@ to be made available everywhere in the app
   background-color:#d2d2d2 !important;
 }
 
-.app-btn:hover:enabled {
-  background-color:#ffffff !important;
-  border:1px solid #ffffff !important;
-  color:#333 !important;
-  /* margin-left:2px;
-  margin-top:2px; */
-  -webkit-box-shadow: 1px 1px 3px 0px rgba(0,0,0,0.32);
-  box-shadow: 1px 1px 3px 0px rgba(0,0,0,0.32);
+.app-btn:hover:enabled, .app-file-upload.app-btn:hover {
+  background: var(--bd-accent-soft) !important;
+  border-color: var(--bd-accent-tint) !important;
+  color: var(--bd-accent-dark) !important;
 }
 
 .app-btn-deg {
@@ -732,10 +718,10 @@ to be made available everywhere in the app
 .subjxtbl .thl_hover {
   background-color:#ddd;
 }
-.subjxtbl { font-size: var(--bd-fs-sm); font-variant-numeric: tabular-nums; }
 .subjtbl, .subjxtbl {
-  font-size:15px;
-  line-height:22px;
+  font-size: var(--bd-fs-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
 }
 .subjtbl td, .subjxtbl td {
   padding: 0 4px;
@@ -772,7 +758,7 @@ to be made available everywhere in the app
 }
 
  .subjxtbl td {
-  min-width: 38px;
+  min-width: 2rem;
   text-align: right;
   padding-right:4px;
   border-left:1px solid #ddd;
@@ -875,7 +861,7 @@ to be made available everywhere in the app
 
 .selection-grid {
   display: grid;
-  grid-template-columns: minmax(13rem, 15rem) minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr) minmax(0, 1.04fr);
   gap: 0.9rem;
   max-width: 83rem;
   margin-inline: auto;

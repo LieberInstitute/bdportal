@@ -13,25 +13,6 @@ const ERR_NOPOOL="Error: db connections pool not created! (use db.init(cred)) !"
       res.fields.map(field => field.name)
 */
 
-const qry_rna_dsets=`with dsbr as (select distinct dataset_id as ds_id, p.id as p_id
-  FROM exp_rnaseq e, samples s, subjects p
-  WHERE e.dropped is not true and e.s_id=s.id and s.subj_id = p.id ),
-dxc as (select ds_id, dx_id, count(*) as bc from dsbr, subjects p
-     where p_id=p.id group by 1,2 order by 1 ),
- dxsum as (select ds_id, array_agg(dx || ':' || bc::text order by dx.id) as dxs,
-   sum(bc) as brcount from dxc, dx where dx_id=dx.id group by 1 ),
-ac as (select ds_id, case when age<=0 then 0 when age<=15 then 1  else 2 end as agebin,
-     count(*) as bc from dsbr, subjects p where p_id=p.id group by 1,2 order by 1 ),
- asum as (select ds_id, array_agg(case agebin when 0 then 'fetal' when 1 then 'child' else 'adult' end
-      || ':' || bc::text order by agebin) as agebins from ac group by 1 order by 1 ),
-racec as (select ds_id, race, count(*) as bc from dsbr, subjects p
-     where p_id=p.id group by 1,2 order by 1 ),
- racesum as (select ds_id, array_agg(race || ':' || bc::text order by race) as ancestry
-   from racec group by 1 )
-select d.id, d.name, dxs, ancestry, agebins, brcount
- from dxsum dx, asum a, racesum r, datasets d where d.id=dx.ds_id
-   and r.ds_id=d.id and a.ds_id=dx.ds_id`
-
 function errpool() {
     if (!pool) { //no pool created yet!
         console.log(ERR_NOPOOL);

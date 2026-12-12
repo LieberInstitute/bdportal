@@ -1,5 +1,9 @@
 # Refreshing the bundled metadata
 
+Paths start at ~/work/web/bdportal on devel. See [STATUS.md](../STATUS.md)
+for the current revision and counts. Treat the tracked snapshot as historical.
+Refresh the local copy before using a fresh checkout for data work.
+
 The browser loads `public/data/multi_dta.json.gz` at startup (see
 `RDataProvider` and `loadData()` in `src/comp/RDataCtx.jsx`). It is generated
 from the `rse` PostgreSQL database by `dnam-pull4webapp.pl`.
@@ -15,14 +19,19 @@ assignment after sample-swap corrections.
 
 ## Command
 
-Run on srv16 (or any host whose `~/.pgpass` has an `rse` entry for the
-server), from the repo root:
+Run on srv16 with a current rse connection and Node 22.12 or newer.
 
 ```bash
 perl ~/work/R/dbwrk/sync_genotype_status.pl --check
-./dnam-pull4webapp.pl -o public/data/multi_dta.json          # default server: localhost
-gzip -9 -f public/data/multi_dta.json                         # -> multi_dta.json.gz
+./refresh-data.sh
 ```
+
+The script takes a repeatable-read snapshot with dnam-pull4webapp.pl,
+compresses it with gzip -n -9 in .test-data, then runs test/selection.mjs.
+The test uses the real frontend selection functions. It verifies brain
+counts, year filters, protocol totals and age-filter conversions. Only a
+passing snapshot replaces the local bundle. The DEV deploy on srv16 runs
+this step automatically. Keep generated data local and out of commits.
 
 If the genotype check fails, preview and reconcile the flags first:
 
@@ -60,11 +69,20 @@ datasets [ per dtype: [ ord, name, public, dbid, sample_count, refs ] ]
 reg      [ ord, name, fullname, dbid, count_per_dtype... ]   (regions with any samples)
 dx       [ ord, dx, name, dbid, subject_count_per_dtype... ] (all dx rows)
 brains   [ ord, brint, guid, dx#, race#, sex#, age, pmi, mod#, has_seq, genotyped, dropped ]
-sdata    [ per dtype: [ br_ord, sample_id, dataset_ord, reg_ord, proto ] ]
+sdata    [ per dtype: [ br_ord, sample_id, dataset_ord, reg_ord, proto, RNA subset ] ]
 ```
 
-`proto` for rnaseq is 1 PolyA, 2 RiboZeroHMR, 3 RiboZeroGold, 0 unknown
-(must match `dtaNames.proto`); other data types use 1.
+RNA rows have a sixth field from dataset_subsets.name. A missing subset
+uses an empty string. Datasets with multiple recorded years offer a year
+filter. Other assay types use five fields. RNA protocol ordinals are 1
+PolyA, 2 RiboZeroHMR, 3 RiboZeroGold and 4 unrecorded. Other data types
+use 1. These ordinals must agree with dtaNames.proto in RDataCtx.jsx.
+
+Missing regions have a display label of Region unrecorded with database ID
+0 and their own positive browser ordinal. PostgreSQL samples.r_id remains
+NULL. Count each eligible experiment in the regional totals and each
+distinct donor once per diagnosis and assay type. A donor can occur in
+several regions. Open sample_flags remain in PostgreSQL.
 
 ## Data rules enforced by the generator
 
@@ -87,9 +105,8 @@ sdata    [ per dtype: [ br_ord, sample_id, dataset_ord, reg_ord, proto ] ]
 Database and RSE store changes come from `~/work/R/dbwrk` (`rse_ETL.R`,
 `add_or_update_BrNums.R`, `update_seq_provenance.R`, `GUIDs/load_nda_guids.sql`).
 See its `README.md`, `docs/RNA-Seq_ETL.md` and `docs/RNA-Seq_provenance.md`.
-Schema columns added since the 2023 bundle that the portal does not yet use:
-`dataset_subsets`/`exp_rnaseq.subset_id` (PTSD_BrainOmics years, AANRI),
-`exp_rnaseq.seq_provenance` (JSONB), `subjects.rin`.
+RNA expression exports use the registered experiment RIN. The metadata
+bundle omits sequencing provenance and the separate donor screening RIN.
 
 ## Sanity check against the previous bundle
 

@@ -94,7 +94,7 @@ create or replace function get_union_jset (slist text[], ver int)
 END $$ language plpgsql;
 
 --------------------------
--- ## see plr_modules.7.R for globally installed R functions
+-- see ~/work/R/dbwrk/plr_modules.7.R for globally installed R functions
 ---------------------------
 
 -- calcGeneRPKM(exp_id_start, exp_id_end, version)

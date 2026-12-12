@@ -29,7 +29,7 @@ const xtcolors=['#c9e9d1', '#bfdeff', '#f6cdd1' , '#fff0c1',  '#dbd0f0']
 //                 green,    blue,     red    ,   yellow,       purple
 const xtgrey='#cdcdcd'
 //const numsortCols=[   1,                                5,    6,       7,       8,       9,]
-const basecols=['#','BrNum', 'Dx', 'Ancestry', 'Sex', 'Age', 'PMI', 'MoD' ] //region columns to be added
+const basecols=['#','BrNum', 'Dx', 'Race', 'Sex', 'Age', 'PMI', 'MoD' ] //region columns to be added
 const stickyWs=[54, 64]; // fixed widths for row number and BrNum only
 
 function hasGuid(guid) {

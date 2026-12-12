@@ -16,5 +16,10 @@ module.exports = function readConfig(file) {
   if (!/^[a-f0-9]{64}$/.test(c.releaseHash) ||
       !Array.isArray(c.products) || !c.products.length || !c.products.every(p=>products.includes(p)))
     throw new Error('Invalid genotype release hash or products')
+  if (c.intervals !== undefined && (!Array.isArray(c.intervals) || !c.intervals.length ||
+      !c.intervals.every(value=>{
+        const match=typeof value==='string' && /^chr(?:[1-9]|1[0-9]|2[0-2]|X):([1-9][0-9]*)-([1-9][0-9]*)$/.exec(value)
+        return match && Number(match[1])<=Number(match[2])
+      }))) throw new Error('Invalid release intervals')
   return c
 }
