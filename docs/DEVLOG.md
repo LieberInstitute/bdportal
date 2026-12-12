@@ -1,5 +1,54 @@
 # Development log
 
+## 2026-12-12  DEV identity refresh, RNA selection and autosomal panel
+
+Branch devel. Integrated sprucingup and genotype-rewrite at 8c8d875,
+completed the portal revisions at 44c4454 and 844d71f, and merged the
+dependency branch at 6a93bdb. [Plan](../worklog/plan_26-12-12_14-28_devel.md).
+Source data and PL/R are at ~/work/R/dbwrk revision bd97378.
+
+### Done
+
+- Regenerated the browser data from a repeatable-read snapshot. Aligned
+  filters, matrix totals, RNA years, Counts and exports. Kept unknown
+  WGS regions visible. Preserved the custom lists and color scheme.
+- Updated plot controls, guide, keyboard navigation, narrow layouts,
+  download choices, progress reporting and retry handling. Plots load
+  the Cartesian Plotly bundle on demand.
+- Enforced current portal membership on expression files and level-2
+  access and ownership on genotype jobs. Checked current preferred assays
+  during extraction. Extended the [imputed release](genotype-download.md)
+  to selected windows on all autosomes. Kept the existing account levels.
+- Verified the srv16 [staging ACL](deployment.md#plr-staging) with new
+  PostgreSQL output. The new DEV identity can traverse the staging root
+  and read new files. Existing outputs retain their permissions.
+
+### Measured
+
+- All 8,630 RNA samples agreed with the database export on 14 fields.
+  Verified six year selections, all 452 AANRI WGS samples, browser layouts
+  from 320 to 1440 pixels, and RNA Counts by subject and dataset.
+- TLS checks compared the deployed files with the build, tested all 22
+  dataset totals, seven signed-out denials and three real plot modes.
+  The DEV middleware with isolated membership served four fresh exports
+  and five degradation files byte-for-byte. Revoking membership denied access.
+- A disposable queue under the DEV service identity produced VCF, BCF and
+  PGEN for 477 donors at 68,945 sites in 77.4 seconds. Archive size was
+  67,102,720 bytes. No live job, notification or account change was needed.
+- Lint, builds and isolated browser integration passed. Both runtime
+  package roots passed npm audit --omit=dev. Production checksums and PID were
+  unchanged.
+
+### Not done
+
+No production promotion, real user login or live email test. The panel
+excludes full chromosomes, chrX, typed products and raw IDATs. Moderate
+development-tool advisories remain after compatible lockfile updates.
+
+### Next
+
+See [STATUS.md](../STATUS.md#next) for further qualification.
+
 ## 2026-11-30  DEV genotype pilot
 
 Branch genotype-rewrite, implementation and deployed build 9941baf.

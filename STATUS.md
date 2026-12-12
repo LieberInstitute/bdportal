@@ -2,42 +2,63 @@
 
 ## Current state
 
-DEV at https://db.libd.net/dev/bdportal/ serves the genotype pilot from portal
-revision 9941baf and pipeline ec9eb8d (feature branch history a0d5e14).
-The release includes 973 imputed sites from chr22:20000000-20200000 and 477
-preferred donors across two batches. DEV has a private worker, a separate
-PostgreSQL database and one level-2 account. The production service and index
-matched their pre-deployment PID and SHA256.
+The DEV candidate at https://db.libd.net/dev/bdportal/ uses devel through
+6a93bdb. The [deployment](docs/deployment.md) identifies the two DEV services.
+PostgreSQL rse, PL/R module 7 and the RSE trees are documented in
+~/work/R/dbwrk at bd97378. The 2026-12-12 DEV metadata bundle has SHA-256
+701edf2f5a2566eb284adbeb0864e124da65ad7ca42cd6d47591d69f17997fa3.
+
+- 3,741 donor records, 3,734 selectable, 3,603 with a central genotype mapping.
+  RNA selection and Counts cover 8,630 samples from 1,797 donors in 12
+  datasets, including 2,534 VA_PTSD and 959 PTSD_BrainOmics samples.
+- DNAm has 1,074 array and 2,737 WGBS samples. WGS has 561 samples.
+  AANRI WGS contributes 452, including 358 with Region unrecorded.
+- The [DEV panel](docs/genotype-download.md#current-dev-pilot) covers 477
+  preferred donors and 68,945 imputed sites in 22 selected GRCh38 intervals.
+  VCF, BCF and PGEN are enabled. Account levels are unchanged.
+- Production and /devel use their existing static builds and middleware.
+  The production process and recorded file checksums matched the baseline.
 
 ## Works now
 
-- npm run lint and npm run build-dev-based
-- server/test/genotype-integration.sh with GT_PIPELINE, RELEASE_PYTHON and
-  Playwright configured as described in docs/genotype-download.md
-- Pipeline CLI, legacy CLI and native dosage regression commands are in
-  ~/work/imputation-portal-release/docs/release-subset.md.
+Run from ~/work/web/bdportal on srv16 with Node 22.12 or newer.
+Use ./refresh-data.sh on a fresh checkout to generate the current local
+bundle. The data file in git predates the RNA years.
+
+```bash
+npm run lint
+node test/selection.mjs
+npm run build-dev-based
+node test/dev-smoke.mjs
+```
+
+The [isolated integration suite](docs/genotype-download.md#isolated-regression-test)
+exercises the middleware, worker, extraction CLI and both browser entry points.
 
 ## Decisions taken
 
-The filter, identity and product contract is in [docs/TODO.md](docs/TODO.md).
-[Genotype job operations](docs/genotype-download.md) describes srv16 delivery,
-72-hour expiry, two useracc levels, omitted donors and rollback.
+See the [DEV access and data policy](docs/decisions/2026-12-12-dev.md).
+Signed-out users can browse and plot. Expression downloads require current
+membership. Genotype requests and private owner downloads require level 2.
 
 ## Waiting on people
 
-1. Confirm the pilot results before widening the DEV release.
-2. Review chromosome X processing sex, dosage scale and coverage before
-   offering chrX. Wider donor coverage needs the identity review and source
-   checks described in the release documentation.
+1. Production promotion and any expansion of account access require a
+   separate decision.
+2. Further donor coverage depends on reviewed mappings and inventory.
+   The unresolved AANRI WGS regions require specimen-level documentation.
 
 ## Next
 
-1. Collect DEV test results and qualify a wider imputed release.
-2. Verify real typed VCF and raw IDAT delivery before offering them in DEV.
-3. Measure storage and wall time for the wider release before a broader rollout.
+1. For a broader release, qualify full-chromosome workloads against archive,
+   scratch and time limits, and validate any additional donors or assays.
+2. Before enabling chrX, typed calls or IDAT files, complete the respective
+   processing-sex, dosage, assay and source checks.
+3. Evaluate remaining development-only dependency updates in a separate
+   tooling change.
 
 ## Resuming
 
-Read docs/TODO.md, docs/genotype-download.md and [the devlog](docs/DEVLOG.md).
-DEV uses this checkout's server/ on port 4097. Production and /devel use
-the separate 4095 middleware. Local commits have not been pushed.
+Read [the development log](docs/DEVLOG.md), [metadata refresh](docs/data-refresh.md)
+and the [genotype service notes](docs/genotype-download.md). DEV runs the
+server directory of this checkout on 4097. The other two paths use 4095.
