@@ -1,4 +1,8 @@
 
+export function formatBrNum(brint) {
+    return `Br${String(brint).padStart(4, '0')}`;
+}
+
 export function getRGBLuminance(color) {
     const f=color.split(","),R=parseInt(f[0].slice(4)),G=parseInt(f[1]),B=parseInt(f[2]);
     return Math.floor((2.99 * R + 5.87 * G + 1.14 * B)/10);
@@ -6,12 +10,12 @@ export function getRGBLuminance(color) {
 
 export function shadeRGBColor(color, percent) {
       const f=color.split(","),t=percent<0?0:255,p=percent<0?percent*-1:percent,R=parseInt(f[0].slice(4)),G=parseInt(f[1]),B=parseInt(f[2]);
-      return "rgb("+(Math.round((t-R)*p)+R)+","+(Math.round((t-G)*p)+G)+","+(Math.round((t-B)*p)+B)+")";
+      return `rgb(${Math.round((t-R)*p)+R},${Math.round((t-G)*p)+G},${Math.round((t-B)*p)+B})`;
 }
 
 export function blendRGBColors(c0, c1, p) {
     const f=c0.split(","),t=c1.split(","),R=parseInt(f[0].slice(4)),G=parseInt(f[1]),B=parseInt(f[2]);
-    return "rgb("+(Math.round((parseInt(t[0].slice(4))-R)*p)+R)+","+(Math.round((parseInt(t[1])-G)*p)+G)+","+(Math.round((parseInt(t[2])-B)*p)+B)+")";
+    return `rgb(${Math.round((parseInt(t[0].slice(4))-R)*p)+R},${Math.round((parseInt(t[1])-G)*p)+G},${Math.round((parseInt(t[2])-B)*p)+B})`;
 }
 
 export function rowCSV(row) {
@@ -23,7 +27,7 @@ export function rowCSV(row) {
         }
         let str = val.replace(/"/g, '""');
         if (str.search(/("|,|\n)/g) >= 0)
-            str = '"' + str + '"';
+            str = `"${str}"`;
         if (j > 0)
             r += ',';
         r += str;
