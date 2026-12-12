@@ -1,5 +1,5 @@
 import './header.css';
-import { DropdownMenu, DropdownToggle, DropdownItem, UncontrolledDropdown, Nav, NavItem } from 'reactstrap'
+import { DropdownMenu, DropdownToggle, DropdownItem, UncontrolledDropdown } from 'reactstrap'
 import { useEffect, useState, useCallback } from "preact/hooks"
 //import {useLocation, Link, useRoute } from 'wouter-preact'
 import { APP_BASE_URL, MW_SERVER, COMMIT_HASH, COMMIT_DATE } from '../appcfg'
@@ -120,7 +120,7 @@ function ServerStatus( ) {
 }
 
 
-export function Login({ login }) {
+export function Login() {
   const [loginModal, setLoginModal] = useState(false)
   const [logoutAsk, setLogoutAsk] = useState(false)
 
@@ -178,9 +178,9 @@ export function Login({ login }) {
   //<span style="border:1px solid #ccc;background-color:#eee;font-size:12px;padding:1px 3px;"
   //   onClick={ ()=>checkLogin( user, pass ) } > tst </span>
   return (<>
-    <span className="navlogin" onClick={() => loginoutDlg()} >
+    <button type="button" className="navlogin" onClick={loginoutDlg}>
       {auth[1] ? auth[0] : "Login"}
-    </span>
+    </button>
     <DlgLogin isOpen={loginModal} toggle={toggleLoginDlg} checkLogin={checkLogin}
       onLogin={onLogin} title="Log In" />
     <DlgConfirm isOpen={logoutAsk} toggle={toggleLogoutAsk} onConfirm={logout} title="Logout" />
@@ -197,81 +197,44 @@ export function hrefTo(page, tab) {
   return `${basePath}#/${page}/${tab}`
 }
 
-export function Header({ page, tab, menuClick }) {
-
-  //const [absloc, setLocation] = useHashLoc()
+export function Header({ page, tab }) {
   navDDsetup()
-  const basePath = APP_BASE_URL
-  //const location=fixBasePath(absloc)
-  //console.log("[Header] location is: ", location, "  page is:", page)
+  const section = page === 'genotype' || Array.isArray(navRoutes[page]) ? page : navRoutes.default
+  const [, title, ...tabs] = navRoutes[section] || [0, 'Genotype request']
+  const currentTab = tab || tabs[0]?.[0]
+  const guide = `${APP_BASE_URL}bdportal.readme.html${tabs.length ? `#${section}-${currentTab}` : ''}`
 
-  function ddClick(pageId, pageNum) {
-    if (pageId == page) return //current item clicked
-    if (menuClick || typeof menuClick !== 'function')
-      menuClick(pageId, pageNum) //should navigate to `${basePath}/#/${pageId}` and update props
-  }
-
-
-  function showReadMe() {
-    let basePath = APP_BASE_URL
-    if (basePath=='/') basePath='';
-    window.open(`${basePath}/bdportal.readme.html#${page}-${tab}`, "LIBDPortal help")
-  }
-
-  const pageNav = navRoutes[page] // [pageOrd#, pageTitle [,  [ tabId1, tabLabel1], [tabId2, tabLabel2], ...] ]
-  if (!pageNav) {
-    return (<h1> Navdata for page ${page} not found!</h1>)
-  }
-  const tabs = pageNav.slice(2)
-  if (!tab && tabs.length) {
-    tab = tabs[0][0]
-  }
-
-
-  // -- disable items beyond i==1 in drop down menu:
-  //<DropdownItem key={i} disabled={i>1} onClick={ () => ddClick(t[0], t[1])}>
   return (
-    <Nav className='bg-light d-flex align-items-center navheader flex-nowrap noselect'>
-      <a href='http://www.libd.org'><img alt="logo" src={imgLogo} style={{ height: "2rem" }} /></a>
-      <span style={{ height: '100%', padding: '0.5rem 1rem' }} > </span>
-      <UncontrolledDropdown nav inNavbar className="p-0 m-0 ddtsel">
-        <DropdownToggle className="navdbtsel v-100 m-2" nav caret>
-          {pageNav[1]}
-        </DropdownToggle>
-        <DropdownMenu className="navddlst">
-          {navDropDown.map((pd, i) => (
-            <DropdownItem key={i} disabled={i > 1} onClick={() => ddClick(pd[0], pd[1])}>
-              {pd[2]}
-            </DropdownItem>
-          )
-          )
-          }
-        </DropdownMenu>
-      </UncontrolledDropdown>
+    <header class="navheader noselect">
+      <a class="nav-brand" href="https://www.libd.org">
+        <img alt="Lieber Institute for Brain Development" src={imgLogo} />
+        <span>LIBData Portal</span>
+      </a>
 
-      <div class="navtab-box flex-nowrap">
-        {tabs.length > 0 && tabs.map((t) => (
-          <NavItem className={t[0] === tab ? "navtab selected" : "navtab"} key={t[0]} id={t[0]}>
-            {/* <Link activeClassName="active" href={`/${t[0]}`}>{t[1]}</Link> */}
-            <div>
-              {/* <a href={`${basePath}#/${page}/${t[0]}`}>{t[1]}</a> */}
-              <a href={hrefTo(page,t[0])}>{t[1]}</a>
-            </div>
-          </NavItem>
+      <nav class="nav-sections" aria-label="Portal navigation">
+        <UncontrolledDropdown className="ddtsel">
+          <DropdownToggle className="navdbtsel" caret>{title}</DropdownToggle>
+          <DropdownMenu className="navddlst">
+            {navDropDown.map(([id, order, title]) => (
+              <DropdownItem key={id} tag="a" href={`${APP_BASE_URL}#/${id}`}
+                disabled={order > 2} aria-current={id === section ? 'true' : undefined}>
+                {title}
+              </DropdownItem>
+            ))}
+          </DropdownMenu>
+        </UncontrolledDropdown>
+        {tabs.map(([id, title]) => (
+          <a key={id} class="navtab" href={hrefTo(section, id)}
+            aria-current={id === currentTab ? 'page' : undefined}>{title}</a>
         ))}
+      </nav>
+
+      <div class="nav-right">
         <ServerStatus />
+        <a class="nav-guide" href={guide} target="_blank" rel="noreferrer">Guide</a>
+        <Login />
+        <img alt="" src={imgBrCirc} />
       </div>
-
-      <NavItem className="ml-auto nav-right">
-        <button class="app-btn-help" style="margin-right:24px;" onClick={showReadMe}>&nbsp;Guide&nbsp;</button>
-
-        
-        <span className="navtitle" onClick={showReadMe}>LIBData Portal</span>
-        
-        {/* <span className="navlogin">Login</span> */}
-         <Login />
-        <img alt="brainlogo" src={imgBrCirc} style={{ height: "2rem", paddingRight: "0.5rem" }} />
-      </NavItem>
-    </Nav>
+    </header>
   )
 }

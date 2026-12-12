@@ -47,158 +47,11 @@ to be made available everywhere in the app
   line-height: 28px !important;
 }
 
-/* the 1 row wrapping the 3 layout columns */
-.row3Cols {
-  /* margin-bottom:10px; */
-}
-.colMatrix {
-  min-width: 26rem !important;
-  max-width: 26rem !important;
-}
-
-.mx-top-info {
-  margin-left: 2rem !important;
-}
-
-
-.colCkRow {
-  min-width: 16.6rem !important;
-  max-width: 16.6rem !important;
-  /* max-width: fit-content !important;*/
-  position:relative;
-}
-
-.ckRow {
-  position:absolute;
-  padding:0 !important;
-  top:2px;
-  left:2px;
-  width: 15rem !important;
-  max-width: 15rem !important;
-}
-
-.colDemo {
-  min-width: 16.6rem !important;
-  /* max-width: fit-content !important; */
-  max-width: 16.6rem !important;
-  flex:1;
-  position:relative;
-  /* max-height: 35rem !important;
-  overflow-y: auto;*/
-}
-
 .colExpNav {
   min-width: 9em !important;
   max-width: fit-content !important;
-  flex:1;
-  position:relative;
-}
-
-.colClearBtn {
-  min-width: 9rem !important;
-  /* max-width: fit-content !important; */
-  max-width: 9rem !important;
-  flex:1;
-  position:relative;
-  /* max-height: 35rem !important;
-  overflow-y: auto;*/
-}
-
-.col-vscroll {
-  position: absolute;
-  top:0;
-  left:0;
-  height:100%;
-  width:100%;
-  overflow-y: auto;
-}
-
-.colSummary {
-  min-width: 24rem !important;
-  /* max-width: 24rem !important;*/
-  flex:1;
-  position:relative;
-  /* overflow-x:scroll; */
-}
-
-.top-info-panel {
+  flex: 1;
   position: relative;
-  left:-8rem !important;
-  max-width:25rem !important;
-  min-width:25rem !important;
-}
-
-#dset-info {
-  font-size:13px;
-  vertical-align: middle;
-  color:#666;
-  text-align:left;
-  margin-left: 0;
-  padding-left: 0;
-  overflow-y:auto;
-  overflow-x:visible;
-  height:4rem !important;
-  min-height:4rem;
-  max-height:4rem !important;
-  min-width:42rem;
-  z-index:50;
-
-}
-#dset-info-content {
-  position:relative;
-  /* min-width:48em; */
-  background-color:#f8f8f8;
-  width:100%;
-  height:100%;
-  padding-left: 3px;
-  border-radius:4px;
-  z-index:55;
-}
-
-.dsi-main {
-  margin-top:2px;
-  display:inline-block;
-  width:36.7rem;
-  border-right:1px solid #eee;
-}
-
-.dsi-rside {
-  display:inline-block;
-  /* left:37rem; */
-  width:5rem;
-}
-
-.dsi-rstack {
-  display:flex;
-  font-size: 90%;
-  justify-content:center;
-  height:1.1rem;
-  margin:2px auto;
-  /* align-items: center;*/
-  /* padding:0; */
-}
-
-#degdlBtn {
-  margin-left:0 !important;
-  padding:2px !important;
-  margin-top:2px !important;
-  font-size:12px !important;
-  background-color:#efefef !important;
-}
-
-.dsetname {
-  color:#833;
-  padding:2px 3px;
-  margin-left:-3px;
-  margin-right:4px;
-  background-color:#f0f0f0;
-  border-right:1px solid #f0f0f0;
-}
-
-.dset-info-warn {
-  display:inline-block;
-  background-color:#f8f8f8;
-  color:#ad1838;
 }
 
 .red-info-text, .app-help-panel {
@@ -1018,4 +871,138 @@ to be made available everywhere in the app
   max-width: 9rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.selection-grid {
+  display: grid;
+  grid-template-columns: minmax(13rem, 15rem) minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 0.9rem;
+  max-width: 83rem;
+  margin-inline: auto;
+  align-items: start;
+}
+
+.selection-filters, .rna-dataset-filters {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.selection-filters > .row {
+  margin-inline: 0;
+}
+
+.selection-grid .lg-panel {
+  min-width: 0;
+  margin: 0;
+}
+
+.selection-grid .lg-scroller {
+  min-width: 0;
+}
+
+.selection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  text-align: start;
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
+}
+
+.selection-toolbar .btn-sm {
+  padding-block: 0.16rem;
+}
+
+.selection-toolbar .custom-control, .br-browse .custom-control {
+  min-height: 1.35rem;
+}
+
+.selection-toolbar .custom-control {
+  padding-inline-start: 1.2rem;
+}
+
+.selection-toolbar .custom-control-label::before,
+.selection-toolbar .custom-control-label::after {
+  left: -1.2rem;
+}
+
+.selection-toolbar .custom-control-label, .br-browse .custom-control-label {
+  margin: 0;
+  cursor: pointer;
+}
+
+.selection-summary {
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background-color: var(--bd-surface);
+}
+
+.rna-sample-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(10rem, 1fr);
+  align-items: start;
+  gap: 0.55rem;
+}
+
+.dataset-info {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  color: var(--bd-ink-2);
+  text-align: start;
+  font-size: var(--bd-fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.dataset-info .dsetname {
+  display: block;
+  margin: 0 0 0.2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--bd-accent-dark);
+}
+
+.dataset-info-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.65rem;
+  margin-top: 0.3rem;
+}
+
+.portal-toast {
+  position: fixed;
+  z-index: 200;
+  top: 5.5rem;
+  right: 0.75rem;
+  max-width: calc(100% - 1.5rem);
+}
+
+@media (max-width: 1100px) {
+  .selection-grid {
+    grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  }
+
+  .selection-grid .selection-summary {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 660px) {
+  .selection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 460px) {
+  .rna-sample-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -394,21 +394,23 @@ function RMatrix( props ) {
     });
   }
 
-  return ( <div className="col mx-auto noselect">
-            <div className="mxImgBox">
-              <img alt="Regions" src={brainImg} />
-                {/* <h5>Brain regions</h5> */}
-            </div>
-            <div className="mxApply"><span className="lg-apply">Apply</span> </div>
-            <table id="rxMatrix">
-              <thead>  </thead>
-              <tbody> </tbody>
-            </table>
-            <div className="mx-info-box">
-              Choose brain regions in a data type column and click <span  class="info-tx-apply">Apply</span> to restrict the
-              selection to subjects sampled in any of those regions by that data type.
-            </div>
-        </div> )
+  return (
+    <>
+      <div class="matrix-scroll noselect">
+        <img class="matrix-brain" alt="" src={brainImg} />
+        <div class="mxApply"><button type="button" class="lg-apply">Apply</button></div>
+        <table id="rxMatrix" aria-label="Sample counts by brain region and data type">
+          <thead />
+          <tbody />
+        </table>
+      </div>
+      <p class="mx-info-box">
+        Select brain regions in one data type column and click <span class="info-tx-apply">Apply</span>
+        {' '}to restrict the selection to subjects sampled in those regions.
+      </p>
+    </>
+  )
+
 }
 
 function jqFillMatrix(xt, rn, rtooltips) { //takes values from mxVals!

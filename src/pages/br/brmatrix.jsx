@@ -10,7 +10,7 @@ import {useFltCtx, useFltCtxUpdate, useRData, getFilterData, getFilterSet, getFi
 	getBrListFilter, clearFilters, dtFilters, buildRSE, saveRStagedFile} from '../../comp/RDataCtx'
 
 import {FltMList} from '../../comp/FltMList'
-import {Row, Col, Button, Label, Input, CustomInput} from 'reactstrap'
+import {Button, CustomInput} from 'reactstrap'
 
 import RSelSummary from '../../comp/RSelSummary'
 import AgeDualPanel from '../../comp/AgeDualPanel'
@@ -61,10 +61,7 @@ function TrPanel( ) {
 		} )
 
   const fileSaving= (fDlPath=='..')
-	return (<Row className="m-0 p-0 ml-3 mr-2 trinfo justify-content-center align-items-center red-info-text"
-	                 style="width:20rem;min-height:4rem;">
-
-		<div class="position-fixed p-1" style="z-index: 15; top: 4em; right: 12em;">
+	return (<div class="matrix-toast red-info-text">
 		<div id="regSelInfo" class="toast hide" role="alert" aria-live="assertive" aria-atomic="true" data-delay="2000">
 			<div class="toast-header-sm">
 				{/* <img src="..." class="rounded mr-2" alt="..." /> */}
@@ -79,7 +76,7 @@ function TrPanel( ) {
 				will be considered after selection is applied
 			</div>
 		</div>
-	</div></Row>)
+	</div>)
 
 /*
 return (<Row className="m-0 p-0 ml-3 mr-2 trinfo justify-content-center align-items-center red-info-text"
@@ -183,99 +180,38 @@ const flt_onlySeq=getFilterCond('with_seq')
 const flt_onlyGeno=getFilterCond('with_gt')
 const brloaded=getBrListFilter().size
 
-// size the Diagnosis list so the filter column ends where the region matrix ends
-const [dxHeight, setDxHeight]=useState('8.6em')
-useEffect( ()=>{
-	const fit=()=>{
-		const tbl=document.getElementById('rxMatrix')
-		const race=document.getElementById('race')
-		const dxsc=document.querySelector('#dx .lg-scroller')
-		if (!tbl || !race || !dxsc) return
-		const gap=tbl.getBoundingClientRect().bottom - race.getBoundingClientRect().bottom
-		if (Math.abs(gap)<2) return
-		const h=Math.max(90, Math.round(dxsc.getBoundingClientRect().height + gap))
-		setDxHeight(`${h}px`)
-	}
-	fit()
-	const ro = (typeof ResizeObserver!=='undefined') ? new ResizeObserver(fit) : null
-	const tbl=document.getElementById('rxMatrix')
-	if (ro && tbl) ro.observe(tbl)
-	window.addEventListener('resize', fit)
-	return ()=>{ if (ro) ro.disconnect(); window.removeEventListener('resize', fit) }
-})
-
-//console.log(" -- page render with flt_onlySeq=", flt_onlySeq);
-return(<div class="col-12 d-flex flex-nowrap flex-column">
-<MxSelProvider>
-<Row className="pt-0 mt-0 pb-0 mb-0 justify-content-center flex-nowrap">
-<Col xs="2" className="d-flex flex-column m-0 p-0 pl-1 ml-1 colDemo align-self-stretch justify-content-center">
-    <Row className="d-flex position-relative mb-0 pb-0 pl-0 justify-content-start align-self-stretch">
-        <Col xs="5" className="d-flex justify-content-start align-items-center pr-0 mr-0">
-            <Button outline color="danger" className="btn-sm align-self-center" onClick={resetFilters}
-              data-toggle="tooltip" title="Clear all selections"
-              style="line-height:80%;font-size:80%">Clear</Button>
-        </Col>
-        <Col className="d-flex flex-column m-0 p-0 ml-1 align-self-start justify-content-center noselect" style="height:32px;">
-           <Row className="align-self-center m-0 p-0">
-    				  <div className="ckbox-label" data-toggle="tooltip" data-placement="left" title="Consider only genotyped brains" >
-      					 <CustomInput type="checkbox" id="ckOnlyGenotyped" onClick={toggleOnlyGeno} checked={flt_onlyGeno} />
-  		 			    Genotyped
-  		  		  </div>
-  			  </Row>
-           <Row className="align-self-center m-0 p-0">
-
-             <div className="ckbox-label" data-toggle="tooltip" data-placement="left" title="Only sequenced brains with at least one data type">
-  					    <CustomInput type="checkbox" id="ckOnlySeq" onClick={toggleOnlySeq} checked={flt_onlySeq} />
-  					    Sequenced
-  				   </div>
-           </Row>
-        </Col>
-    </Row>
-  </Col>
-  <Col className="colMatrix d-flex align-self-start"><Row className="position-relative">
-	      <div id="help-msg" class="app-help-panel align-self-center" style="margin-left:2px;margin-top:3rem;">
-              <span class="info-tx-apply">Apply</span>  selections to create a set of subjects
-							to browse, download <br /> or access their experiment data.
+return (
+  <MxSelProvider>
+    <div class="selection-grid brain-select">
+      <section class="selection-filters" aria-label="Demographic filters">
+        <div class="selection-toolbar">
+          <Button outline color="danger" className="btn-sm" onClick={resetFilters}
+            title="Clear all selections">Clear</Button>
+          <CustomInput type="checkbox" id="ckOnlyGenotyped" label="Genotyped"
+            onChange={toggleOnlyGeno} checked={flt_onlyGeno} />
+          <CustomInput type="checkbox" id="ckOnlySeq" label="Sequenced"
+            onChange={toggleOnlySeq} checked={flt_onlySeq} />
         </div>
-		</Row>  </Col>
-  <Col xs="4" className="d-flex flex-fill" style="z-index:-1;">
-  		<Row className="m-0 p-0 mr-1 pr-1 d-flex justify-content-start">
-  				 <TrPanel />
-  		 </Row>
-  </Col>
-</Row>
-<Row className="flex-grow-1 pt-0 mt-0 justify-content-center flex-nowrap">
-  <Col xs="3" className="colDemo" >
-     <Col className="d-flex flex-column col-vscroll"  >
-        <Row className="d-flex justify-content-start">
-           <FltMList key={`dx${clearCounter}_${m.updList['dx']}`} id="dx" width="15em" height={dxHeight} data={dta.dx} filter={getFilterSet} onApply={applyFilter} updateFilter />
-         </Row>
-         <Row className="d-flex justify-content-start">
-           <FltMList key={`sx${clearCounter}_${m.updList['sex']}`} id="sex" type="htoggle" width="15em" data={dta.sex} filter={getFilterSet} onApply={applyFilter} updateFilter />
-         </Row>
-         <AgeDualPanel key={`age${clearCounter}_${m.updList['age']}`} width="15em" onAgeSelection={onAgeSelection} />
-         <Row className="d-flex justify-content-start" style="margin-top:2px;">
-           <FltMList key={`race${clearCounter}_${m.updList['race']}`} id="race" width="15em" height="none" data={dta.race} filter={getFilterSet} onApply={applyFilter} updateFilter />
-         </Row>
-     </Col>
-  </Col>
+        <FltMList key={`dx${clearCounter}_${m.updList.dx}`} id="dx" width="100%" height="10rem"
+          data={dta.dx} filter={getFilterSet} onApply={applyFilter} updateFilter />
+        <FltMList key={`sx${clearCounter}_${m.updList.sex}`} id="sex" type="htoggle" width="100%"
+          data={dta.sex} filter={getFilterSet} onApply={applyFilter} updateFilter />
+        <AgeDualPanel key={`age${clearCounter}_${m.updList.age}`} width="100%" onAgeSelection={onAgeSelection} />
+        <FltMList key={`race${clearCounter}_${m.updList.race}`} id="race" width="100%" height="none"
+          data={dta.race} filter={getFilterSet} onApply={applyFilter} updateFilter />
+      </section>
 
- <Col xs="5" className="pt-0 mt-0 colMatrix align-self-start">
-	 <Row className="mt-0 pt-0">
-			 <Col className="matrixWrap">
-				 <RMatrix />
-			 </Col>
-	 </Row>
- </Col>
-  {/* -- right column: RSelSummary  -- */}
-  <Col xs="4" className="d-flex flex-fill ml-2" >
-    <Row className="pt-0 mt-0 d-flex justify-content-center align-items-start">
-      <RSelSummary brloaded={brloaded} onBrList={onBrListLoad} />
-    </Row>
-  </Col>
-</Row>
-</MxSelProvider>
-</div>)
+      <section class="matrixWrap" aria-label="Samples by brain region">
+        <RMatrix />
+      </section>
+
+      <aside class="selection-summary" aria-label="Selection summary">
+        <RSelSummary brloaded={brloaded} onBrList={onBrListLoad} />
+      </aside>
+      <TrPanel />
+    </div>
+  </MxSelProvider>
+)
 }
 
 export default BrMatrix;
