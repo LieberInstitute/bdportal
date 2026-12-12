@@ -79,3 +79,105 @@
   width:3.3rem;
   text-align:center;
 }
+.rna-explore {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.9rem;
+  max-width: 83rem;
+  margin-inline: auto;
+  text-align: start;
+}
+
+.plot-tabs {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.plot-tabs button {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs);
+}
+
+.plot-tabs button:hover,
+.plot-tabs button[aria-pressed="true"] {
+  border-color: var(--bd-accent-tint);
+  background: var(--bd-accent-soft);
+  color: var(--bd-accent-dark);
+}
+
+.plot-content {
+  min-width: 0;
+}
+
+.plot-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.8rem;
+  padding: 0.65rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  font-size: var(--bd-fs-sm);
+}
+
+.plot-selection-counts {
+  width: 100%;
+}
+
+.plot-summary-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.plot-summary-scroll > .col {
+  padding: 0 !important;
+}
+
+.plot-region-counts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plot-controls {
+  margin: 0.55rem 0;
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
+}
+
+.plot-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.plot-input .frm-input {
+  flex: 1 1 12rem;
+  max-width: 25rem;
+}
+
+.rna-explore .plotly-graph-div {
+  overflow-x: auto;
+}
+
+@media (max-width: 660px) {
+  .rna-explore {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plot-tabs {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
