@@ -1760,7 +1760,8 @@ export function RDataProvider( {children} ) {
   }
 
   const fetchZjson = async (url) => {
-    const jres =  await fetch(url, { mode: 'cors'})
+    // revalidate the stable metadata URL after a refresh instead of reusing stale flags
+    const jres =  await fetch(url, { mode: 'cors', cache: 'no-cache'})
     if (!jres.ok) {
       const body = await jres.text().catch(()=> '')
       throw new Error(`[fetchZjson] HTTP ${jres.status} ${jres.statusText} for ${url}${body ? `\n${body.substring(0,500)}` : ''}`)
@@ -2005,21 +2006,14 @@ export async function logAction(uaction, udsets, ureqtext) { //udsets must be an
   }*/
 }
 
-export async function reqGenotypes(barr) { //barr must be an array!
-  if (!rGlobs.login) return;
-  const reqdat={
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tok:rGlobs.login_jwt, brnums:barr })
-  }
-  //console.log("sending genotypes request..");
-  const res=await fetch(`${MW_SERVER}/gtreq`, reqdat)
-  //res=await fetch(`${MW_SERVER}/pgdb/gcheck`, reqOpts)
-  if (res) {
-    //console.log("gt req placed, res:", res);
-    const tres=await res.text();
-    //console.log("   res.text():", tres)
-    return tres;
-  }
+export async function reqGenotypes(spec, action = '') {
+  const res=await fetch(`${MW_SERVER}/gtreq${action}`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...spec,tok:rGlobs.login_jwt})
+  })
+  const result=await res.json()
+  if (!res.ok) throw new Error(result.message || 'Genotype request failed.')
+  return result
 }
 
 export async function saveRStagedFile(relpath, newfname) {

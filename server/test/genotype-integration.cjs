@@ -1,0 +1,204 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs/promises')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const {gzipSync}=require('node:zlib')
+const {execFileSync,spawn}=require('node:child_process')
+const express=require('express')
+const {Client}=require('pg')
+const jwt=require('jsonwebtoken')
+const {chromium}=require('playwright')
+const {routes}=require('../genotype/api')
+const {tick}=require('../genotype/worker')
+
+test('matrix and browse submit authenticated jobs to the same release CLI',async t=>{
+  const root=process.env.GT_TEST_ROOT
+  assert.ok(root && process.env.PGHOST===root)
+  const db=new Client()
+  await db.connect()
+  t.after(()=>db.end())
+  assert.equal((await db.query('show data_directory')).rows[0].data_directory,path.join(root,'pg'))
+  await db.query('create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text)')
+  await db.query("insert into useracc(login) values ('tester')")
+  await db.query(await fs.readFile(path.join(__dirname,'../genotype/schema.sql'),'utf8'))
+  await db.query("insert into useracc(login) values ('other')")
+  assert.deepEqual((await db.query('select level from useracc order by login')).rows,[{level:1},{level:1}])
+  await assert.rejects(db.query("update useracc set level=3 where login='tester'"), {code:'23514'})
+  await db.query(`create table subjects(brint int,genotype_id text);
+    create table gt_info(geno_id text,brint int,preferred bool,gt_check bool,batch text,
+                         call_rate float,arr_type text,arr_ver text);
+    insert into subjects values (763,'chip0'),(1000,'chip1');
+    insert into gt_info values ('chip0',763,true,true,'A',.987,'test','1'),
+                               ('chip1',1000,true,null,'A',.994,'test','1')`)
+  const config={release:path.join(root,'release'),genobase:root,retentionHours:72,
+    spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
+    products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
+    releaseHash:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'release/release.json'))).digest('hex')}
+  const secret=crypto.randomBytes(32)
+  const tok=jwt.sign('tester',secret)
+  const app=express()
+  app.use(express.json(),express.urlencoded({extended:false}))
+  app.use('/dev/bdportal/api/gtreq',routes({config,secret,query:db.query.bind(db)}))
+  app.post('/dev/bdportal/api/auth',(_req,res)=>res.json({signed_user:'tester',token:tok}))
+  app.post('/dev/bdportal/api/ulog',(_req,res)=>res.send('OK'))
+  app.get('/dev/bdportal/api/ruthere',(_req,res)=>res.send('online'))
+  const metadata={sex:['Male','Female'],race:['Test'],mod:['Test'],dtypes:['rnaseq','dnam450','dnamwgbs','wgs','scrnaseq','smallrnaseq'],
+    dx:[[1,'TEST','Synthetic',1,0,0,0,0,0,0]],reg:[[1,'TEST','Synthetic',1,0,0,0,0,0,0]],
+    datasets:Array.from({length:6},()=>[]),sdata:Array.from({length:6},()=>[]),
+    brains:[[1,763,1,1,1,40,1,1,0,1,0],[2,1000,1,1,2,40,1,1,0,1,0]]}
+  app.get('/dev/bdportal/data/multi_dta.json.gz',(_req,res)=>res.end(gzipSync(JSON.stringify(metadata))))
+  app.use('/dev/bdportal',express.static(path.join(root,'web')))
+  const srv=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))})
+  t.after(()=>new Promise(r=>srv.close(r)))
+  const base='http://127.0.0.1:'+srv.address().port+'/dev/bdportal/'
+  const post=(route,data)=>fetch(base+'api/gtreq'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const spec={requestKey:crypto.randomUUID(),tok,brnums:['Br763','Br1000','Br9998'],products:config.products,
+    mafPopulation:'source',mafMin:.01,combinedR2Min:.8,allowGuarded:false}
+  assert.equal((await post('',{...spec,tok:'invalid'})).status,403)
+  assert.equal((await post('',spec)).status,403)
+  assert.equal((await post('/options',{tok})).status,403)
+  await db.query("update useracc set level=2 where login='tester'")
+  for (const patch of [{mafMin:'.1'},{combinedR2Min:.29},{products:['x']},{brnums:[]},{mafPopulation:'batch'}])
+    assert.equal((await post('',{...spec,...patch})).status,400)
+  assert.equal((await (await post('/options',{tok})).json()).scope,'Synthetic DEV pilot')
+  const [first,retry]=await Promise.all([post('',spec),post('',spec)])
+  assert.equal(first.status,202)
+  const id=(await first.json()).id
+  assert.equal((await retry.json()).id,id)
+  assert.equal((await post('',{...spec,mafMin:.4})).status,409)
+  assert.equal((await db.query('select * from userlog')).rowCount,1)
+  const messages=[]
+  const notify=async job=>messages.push(job.id)
+  // abandoned running job is picked up after a worker restart
+  await db.query("update genotype_job set state='running' where id=$1",[id])
+  await tick(db,config,notify)
+  const status=async()=> (await post('/'+id+'/status',{tok})).json()
+  assert.equal((await status()).state,'ready')
+  const fetched=await post('/'+id+'/download',{tok})
+  assert.equal(fetched.status,200)
+  const archive=path.join(root,'result.tar')
+  await fs.writeFile(archive,Buffer.from(await fetched.arrayBuffer()))
+  const unpack=name=>execFileSync('tar',['-xOf',archive,'./'+name])
+  const manifest=JSON.parse(unpack('manifest.json'))
+  assert.equal(manifest.products.vcf.omitted.Br9998,'unresolved identity')
+  assert.equal(manifest.products.vcf.donors[0].callRate,.987)
+  assert.equal(manifest.products.typed.donors.length,2)
+  assert.equal(manifest.products.idat.donors.length,1)
+  assert.match(manifest.products.idat.omitted.Br1000,/incomplete/)
+  assert.equal(unpack('idat/idat_synthetic/chip0_Red.idat').toString(),'chip0_Red.idat')
+  for (const ext of ['vcf.gz','bcf','pgen']) assert.ok(unpack('genotypes.'+ext).length)
+  await tick(db,config,async()=>{throw new Error('synthetic mail failure')})
+  assert.equal((await db.query('select notified from genotype_job')).rows[0].notified,false)
+  await db.query('update genotype_job set notify_after=now()')
+  await tick(db,config,notify)
+  assert.deepEqual(messages,[id])
+  await db.query("update useracc set level=1 where login='tester'")
+  assert.equal((await post('/'+id+'/download',{tok})).status,403)
+  await db.query("update useracc set level=2")
+  assert.equal((await post('/'+id+'/download',{tok:jwt.sign('other',secret)})).status,404)
+  await db.query("update genotype_job set expires_at=now()-interval '1 second'")
+  assert.equal((await post('/'+id+'/download',{tok})).status,410)
+  await tick(db,config,notify)
+  await assert.rejects(fs.access(path.join(config.spool,id)))
+  // an equal-size selection can change identity; never return a mismatched preferred assay
+  await db.query("update subjects set genotype_id='old-array' where brint=1000")
+  const typedRequest={tok,requestKey:crypto.randomUUID(),brnums:['Br763','Br1000'],products:['typed']}
+  const typed=await post('',typedRequest)
+  assert.equal(typed.status,202)
+  const typedId=(await typed.json()).id
+  await tick(db,config,notify)
+  const typedManifest=JSON.parse(execFileSync('tar',['-xOf',path.join(config.spool,typedId,'download.tar'),'./manifest.json']))
+  assert.deepEqual(typedManifest.products.typed.donors.map(d=>d.assay),['chip0'])
+  assert.match(typedManifest.products.typed.omitted.Br1000,/inconsistent/)
+  await tick(db,config,notify)
+  await db.query("update subjects set genotype_id='chip1' where brint=1000")
+  const failedId=(await (await post('',{...spec,requestKey:crypto.randomUUID()})).json()).id
+  await db.query("update useracc set level=1 where login='tester'")
+  await tick(db,config,notify)
+  assert.equal((await db.query('select state from genotype_job where id=$1',[failedId])).rows[0].state,'failed')
+  await assert.rejects(fs.access(path.join(config.spool,failedId,'download.tar')))
+  await tick(db,config,notify)
+  await db.query("update useracc set level=2 where login='tester'")
+  // boot the actual middleware with its db.js adapter on this socket-only database
+  const configFile=path.join(root,'genotype-test.json')
+  await fs.writeFile(configFile,JSON.stringify(config))
+  const mw=spawn(process.execPath,[path.join(__dirname,'../server.js')],{cwd:root,
+    env:{...process.env,BDPORTAL_BIND_HOST:'127.0.0.1',DEV_PORT:'0',DB_SRV:root,
+      DB_USER:process.env.PGUSER,JWTSHH:'isolated-secret',GENOTYPE_CONFIG:configFile},
+    stdio:['ignore','pipe','pipe']})
+  t.after(()=>mw.kill())
+  const port=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Middleware startup timed out')),5000)
+    mw.once('exit',()=>{clearTimeout(timer);reject(new Error('Middleware exited'))})
+    mw.stdout.on('data',chunk=>{
+      const match=chunk.toString().match(/listening on port (\d+)/)
+      if (match) {clearTimeout(timer);resolve(match[1])}
+    })
+  })
+  const mwBase='http://127.0.0.1:'+port
+  assert.equal(await (await fetch(mwBase+'/ruthere')).text(),'online')
+  const mwToken=jwt.sign('tester','isolated-secret')
+  const realPost=(route,data)=>fetch(mwBase+'/gtreq'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const real=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
+  assert.equal(real.status,202)
+  const realId=(await real.json()).id
+  await tick(db,config,notify)
+  assert.equal((await (await realPost('/'+realId+'/status',{tok:mwToken})).json()).state,'ready')
+  await tick(db,config,notify)
+  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN})
+  t.after(()=>browser.close())
+  const page=await browser.newPage()
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',err=>console.error('browser:',err.message))
+  await page.goto(base+'#/brsel/matrix')
+  await page.getByText('Login',{exact:true}).click()
+  await page.locator('[name=username]').fill('tester')
+  await page.locator('[name=password]').fill('test')
+  await page.locator('button[type=submit]').click()
+  await page.locator('#sex .lg-item').first().click()
+  if (await page.locator('#sex .lg-apply').isVisible()) await page.locator('#sex .lg-apply').click()
+  async function submitDialog(selected) {
+    await page.getByRole('button',{name:'Request Genotypes'}).click()
+    await page.getByText('Synthetic DEV pilot',{exact:true}).waitFor()
+    const pop=page.getByLabel('Measure MAF in')
+    assert.equal(await pop.inputValue(),'source')
+    if (selected) {
+      await pop.selectOption('selected')
+      await page.getByLabel('Minimum MAF (%)').fill('37.5')
+    }
+    await page.getByRole('button',{name:'Request',exact:true}).click()
+    const link=page.getByRole('link',{name:/View job/})
+    await link.waitFor()
+    const jobId=(await link.getAttribute('href')).split('/').pop()
+    await page.getByRole('button',{name:'Close',exact:true}).click()
+    return jobId
+  }
+  const matrix=await submitDialog(false)
+  await page.getByRole('button',{name:'Browse Set'}).click()
+  const browse=await submitDialog(true)
+  assert.notEqual(matrix,browse)
+  for (const [jobId,want] of [[matrix,[1,2,3,5,6,7]],[browse,[2,3,5,6,7]]]) {
+    for (let i=0;i<4;i++) {
+      const job=await db.query('select state from genotype_job where id=$1',[jobId])
+      if (job.rows[0].state==='ready') break
+      await tick(db,config,notify)
+    }
+    const file=path.join(config.spool,jobId,'download.tar')
+    const vcf=execFileSync('tar',['-xOf',file,'./genotypes.vcf.gz'])
+    const keys=execFileSync('bcftools',['query','-f','%POS\n'],{input:vcf,encoding:'utf8'})
+    assert.deepEqual(keys.trim().split('\n').map(Number),want)
+  }
+  await page.goto(base+'#/brsel/matrix')
+  await page.getByRole('button',{name:'Clear',exact:true}).click()
+  await page.locator('#sex .lg-item').last().click()
+  if (await page.locator('#sex .lg-apply').isVisible()) await page.locator('#sex .lg-apply').click()
+  const changed=await submitDialog(false)
+  const sets=await db.query('select id,spec from genotype_job where id=any($1::uuid[])',[[matrix,changed]])
+  const firstSet=sets.rows.find(row=>row.id===matrix).spec.brnums
+  const secondSet=sets.rows.find(row=>row.id===changed).spec.brnums
+  assert.equal(firstSet.length,secondSet.length)
+  assert.notDeepEqual(firstSet,secondSet)
+  await page.goto(base+'#/genotype/'+browse)
+  await page.getByRole('button',{name:'Download archive'}).waitFor()
+})

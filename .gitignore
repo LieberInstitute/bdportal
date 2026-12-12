@@ -2,3 +2,9 @@ node_modules
 /build
 /dist
 /*.log
+
+# private middleware config (DB/JWT secrets)
+server/.env
+
+# local test lists and browser artifacts
+/.test-data/

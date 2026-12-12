@@ -14,6 +14,7 @@ import BrPages from './pages/br/br'
 import RnaPages from './pages/rna/rna'
 import LrnaPages from './pages/lrna/lrna'
 import DnamPages from './pages/dnam/dnam'
+import {GenotypeJob} from './comp/GenotypeJob'
 
 import {APP_BASE_URL, fixBasePath} from './appcfg'
 
@@ -41,6 +42,7 @@ function App() {
 
 	function getPage() {
     switch (page) {
+      case 'genotype': return <GenotypeJob id={tab} />;
 		  case 'brsel': return  <BrPages params= { {tab: `${tab}` } } />;
 		  case 'rna': return  <RnaPages params= { {tab: `${tab}` } } />;
 		  case 'dnam': return  <DnamPages />;

@@ -10,7 +10,8 @@ const { Pool, Client } = require("pg");
 //const async = require("async");
 //const request = require("request");
 const fs = require('fs');
-const { exec } = require('child_process');
+const genotype = require('./genotype/api');
+const genotypeConfig = require('./genotype/config');
 const path = require('path');
 const db = require('./db');
 //const { emitWarning } = require('process');
@@ -38,9 +39,6 @@ let dbserver = process.env.DB_SRV;
 let r_filedir='/dbdata/cdb/r_staging'; //default on srv16
 let d_filedir='/ssd/dbdata/h5base'; //default on srv16
 let mail_url = 'http://192.168.77.16:1244/';
-// direct download path/url for prepared files
-let ddl_basepath="/dbdata/cdb/www_fstore/cdbFileStore";
-let ddl_baseurl=process.env.DDL_BASEURL || "https://db.libd.net/cdbFileStore";
 
 if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
     if (!dbserver) dbserver='gdebsrv';
@@ -63,9 +61,6 @@ if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
          if (dbserver=='localhost') {
              r_filedir= '/ssdata/postgresql/r_staging';
              d_filedir='/ssdata/postgresql/h5base';
-             ddl_basepath='/ssdata/cdb_www_docroot/cdbFileStore';
-             //ddl_baseurl='http://geowks.lieber.local/cdbFileStore';
-             ddl_baseurl='http://linwks34.lieber.local/cdbFileStore';
          }
   } //else { //MUST be on srv16 itself, or aws
     //r_filedir='/dbdata/cdb/r_staging';
@@ -73,7 +68,7 @@ if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
   //}
 }
 
-const genotypes=`${d_filedir}/genotypes/maf01.n2630.rsann.bcf`
+
 
 // AUTH_URL overrides the full endpoint (e.g. http://127.0.0.1:4017/ to reach node_auth on
 // loopback without the TLS wrapper on 6443); otherwise "/auth" is appended to AUTH_SRV
@@ -368,108 +363,27 @@ app.post('/pgdb/adl', (req, res) => {
 })
 
 
-function logActivity(actdata, res, nowait=false) {
-  // actdata must have { user, action, dtype, dsets, reqtext }
-  const user=`'${actdata.user}'`
-  const action=`'${actdata.action}'::user_act`
-  //action MUST be one of: 'login', 'export', 'req_unlock', 'req_geno', 'email', 'explore'
-
-  const dtype=actdata.dtype ? `'${actdata.dtype}'::expDataType` : 'rnaseq'
-  //dtype one of: 'rnaseq', 'dnam', 'wgs', 'lrna', 'mirna', 'scrna', 'genotype', 'pheno'
-
-  const reqtext=actdata.reqtext ? `'${actdata.reqtext}'` : 'NULL'
-  let dsets="NULL";
-  if (actdata.dsets && Array.isArray(actdata.dsets)) { // must be an array of dataset names (strings)
-    dsets="'{\""+actdata.dsets.join('","')+"\"}'" ;
-  }
-
-  const iqry='insert into userlog (login, activity, dtype, dsets, reqtext) '+
-              `values (${user}, ${action}, ${dtype}, ${dsets}, ${reqtext})`
-  if (nowait) { // async execution:
-    db.query(iqry, [], (err, dbrows)=>{
-      if (err) {
-        //console.log( "ulog error: ", err)
-        if (res) res.status(500).send({ error: err.severity+': '+err.code, message: err.message });
-      }
-      else {
-        //console.log( "ulog response: ", dbrows)
-        if (res) res.send('OK');
-      }
-    });
-    // but if we do async another db query might come in while this one is still running
-    // so another db connection will be requested!
-   } else { //default - wait for the query
-      db.wquery(iqry,[]); //wait for query to execute
-      if (res) res.send('OK');
-  }
-}
-
-app.post('/ulog', (req, res) => {
-  logActivity(req.body, res);
-})
-
-app.post('/gtreq', (req, res) => {
-  //let body=req.body // must have tok, brnums
-  const jwt_token = req.body.tok;
-  let login='';
+app.post('/ulog', async (req, res) => {
+  const {user, action, dtype, dsets, reqtext} = req.body;
+  // genotype access records are written with the accepted job in one transaction
+  if (action === 'req_geno') return res.status(400).send('Use the genotype request endpoint.');
   try {
-    // set username with the one in the encoded token
-      login = jwt.verify(jwt_token, jwt_shh);
-  } catch(err) {
-       res.status(403).send("Unauthorized Access /user AUTH");
-       return;
+    await db.wquery('insert into userlog(login,activity,dtype,dsets,reqtext) values($1,$2,$3,$4,$5)',
+      [user, action, dtype || 'rnaseq', Array.isArray(dsets) ? dsets : null, reqtext || null]);
+    res.send('OK');
+  } catch (err) {
+    res.status(500).send({message:'Could not record activity.'});
   }
-  let brarr=req.body.brnums;
-  if (brarr.length===0) {
-      logActivity({user:login, action:'req_geno', dtype:'genotype', reqtext:'error: 0 BrNums'});
-      res.status(500).send(
-          { error: ':user error', message: " empty BrNum list provided"} );
-      return;
-  }
-  logActivity({user:login, action:'req_geno', dtype:'genotype', reqtext:brarr.join(',')});
-  //console.log(`>>>>>> starting genotypes prep job for ${login} (${brarr.length})`)
-  fs.mkdtemp(`${ddl_basepath}/gtdl-`, (err, outdir) => {
-    if (err) {
-        console.log(`Error at mkdtemp ${ddl_basepath}/gtdl-`, err)
-        res.status(500).send( err );
-        return;
-     }
-     fs.chmodSync(outdir, 0o775);
-    //write file with list of brnums requested
-    const fbr=`${outdir}/brnums.txt`
-    fs.writeFile(fbr, brarr.join("\n"), (err)=>{
-        if (err) {
-          console.log(`Error at writeFile ${fbr}`, err)
-          res.status(500).send( err );
-          return;
-        }
-        const outf=`${outdir}/genotypes_n${brarr.length}.vcf.gz`;
-        // test only (~14s): add: chr1:150000000-200000000, or chr1:50000000-240000000 for longer times
-        let shellcmd=`bash ${d_filedir}/genotypes/gt_subset.sh ${genotypes} ${fbr} ${outf}`;
-        console.log("      running shell cmd: ", shellcmd);
-        //res.send('gt task started.');
-        exec(shellcmd, (error, stdout, stderr) => {
-         if (error) {
-           console.log(`exec error: ${error}`);
-           console.log(`Exit code: ${error.exitCode}`);
-           return;
-         }
-         // job finished, send email
-        let dlurl=outf.replace(ddl_basepath, ddl_baseurl);
-        //console.log("shell command done - sending url:", dlurl);
-        console.log(`<< genotypes done for ${login} (${brarr.length})`)
-        sendMail({ to: `${login}@libd.org`, subject: `genotypes (${brarr.length}) ready for download`,
-             msg: `Requested genotypes (${brarr.length}) are ready for download here:\n${dlurl}\n`+
-             "\nThe link will expire in 3 days.\n"})
-       }); //exec()
-
-    }); //writeFile()
-
-  });
-
-  res.send('starting gt job');
-
 })
+
+const genotypeSettings = genotypeConfig(process.env.GENOTYPE_CONFIG);
+// DEV can keep its queue and permission tiers in a separate PostgreSQL database.
+const genotypeDb = genotypeSettings?.database ? new Pool(genotypeSettings.database) : null;
+app.use('/gtreq', genotype.routes({
+  query: (sql, values) => genotypeDb ? genotypeDb.query(sql, values) : db.wquery(sql, values, null),
+  config: genotypeSettings,
+  secret: jwt_shh
+}))
 
 app.post('/pgdb/plotdl', (req, res) => {
   let body=req.body
@@ -592,12 +506,24 @@ app.get(['/pgdb/:qry/:dtype','/pgdb/:qry'] , (req, res)=> {
     }
 })
 
-function sendDataFile(req, res, baseDir, qprefix) {
+async function sendDataFile(req, res, baseDir, qprefix) {
   let relpath=req.params.fpath
   //convert relpath
   relpath=relpath.replace(/\|/g, '/')
   db.clog(`${qprefix} got file query:`, relpath);
-  const fpath=path.join(baseDir, relpath);
+  if (path.isAbsolute(relpath) || relpath.split('/').includes('..'))
+    return res.sendStatus(403);
+  let fpath=path.join(baseDir, relpath);
+  // preserve existing data links while excluding the dedicated genotype job tree
+  if (genotypeSettings) {
+    try {
+      fpath=await fs.promises.realpath(fpath);
+      const spool=genotypeSettings.spool;
+      if (fpath === spool || fpath.startsWith(spool + path.sep)) return res.sendStatus(403);
+    } catch (e) {
+      return res.sendStatus(e.code === 'ENOENT' ? 404 : e.code === 'EACCES' ? 403 : 500);
+    }
+  }
   fs.access(fpath, fs.constants.R_OK, (err)=>{
      if (err) {
        const ecode=err.code || 'ERR'
@@ -663,4 +589,5 @@ for (let i=0;i<5;i++) {
   db.query('select * from r_version()', [], ()=>1);
 }
 //adding some fake dummy sub-tabs for the RNASeq entry
-app.listen(app_port, () => console.log('listening on port', app_port))
+const listener=app.listen(app_port, process.env.BDPORTAL_BIND_HOST, () =>
+  console.log('listening on port', listener.address().port))

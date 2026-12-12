@@ -88,8 +88,8 @@ module.exports = {
       })
     },
     //async/await version
-    async wquery(text, params) {
-        const qrycfg={ text, values: params, rowMode: 'array' }
+    async wquery(text, params, rowMode = 'array') {
+        const qrycfg={ text, values: params, rowMode }
         const start = Date.now()
         const res = await pool.query(qrycfg)
         const duration = Date.now() - start
