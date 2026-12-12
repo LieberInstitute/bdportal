@@ -190,11 +190,14 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   const page=await browser.newPage()
   page.setDefaultTimeout(5000)
   page.on('pageerror',err=>console.error('browser:',err.message))
+  async function login(target) {
+    await target.getByRole('button',{name:'Login',exact:true}).click()
+    await target.locator('[name=username]').fill('tester')
+    await target.locator('[name=password]').fill('test')
+    await target.locator('button[type=submit]').click()
+  }
   await page.goto(base+'#/brsel/matrix')
-  await page.getByText('Login',{exact:true}).click()
-  await page.locator('[name=username]').fill('tester')
-  await page.locator('[name=password]').fill('test')
-  await page.locator('button[type=submit]').click()
+  await login(page)
   config.maxDonors=1
   await page.locator('#dx .lg-item').first().click()
   if (await page.locator('#dx .lg-apply').isVisible()) await page.locator('#dx .lg-apply').click()
@@ -249,4 +252,17 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   assert.notDeepEqual(firstSet,secondSet)
   await page.goto(base+'#/genotype/'+browse)
   await page.getByRole('button',{name:'Download archive'}).waitFor()
+
+  // emulate opening the notification URL from a browser without a portal session
+  const emailed=await browser.newPage()
+  emailed.setDefaultTimeout(5000)
+  await emailed.goto(base+'#/genotype/'+browse)
+  await emailed.getByText('Sign in to access your request.').waitFor()
+  await login(emailed)
+  const [download]=await Promise.all([
+    emailed.waitForEvent('download'),
+    emailed.getByRole('button',{name:'Download archive'}).click()
+  ])
+  assert.equal(download.suggestedFilename(),'genotypes-'+browse+'.tar')
+  assert.equal(await download.failure(),null)
 })
