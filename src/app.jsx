@@ -27,18 +27,13 @@ const useComponentWillMount = (fn) => {
 }
 
 function App() {
-	const [location, setLocation] = useHashLoc();
+	const [location] = useHashLoc();
 	let [ page, tab ] = parsePageTab(location)
 	//const basePath=APP_BASE_URL
 	if (!tab) tab=''
 	//const router=useRouter()
 	//console.log("######## App location: ", location, `(${page},${tab})`)
 	//const pageUrl=fixBasePath(location)
-
-	function menuClick(pId, pNum) {
-		//console.log("setting location to:", `${APP_BASE_URL}/${pId}`);
-    setLocation(pId)
-	}
 
 	function getPage() {
     switch (page) {
@@ -55,8 +50,8 @@ function App() {
 	const goPages=getPage()
 	// key={`${page}_${tab}`}
 	return (<LoginCtxProvider>
-     <Header page={page} tab={tab} menuClick={menuClick} />
-		 <Container fluid className="content d-flex h-100">
+     <Header page={page} tab={tab} />
+		 <Container tag="main" fluid className="content">
 		   <FltCtxProvider>
 		    <RDataProvider>
 				 { goPages }
