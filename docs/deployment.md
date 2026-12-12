@@ -31,6 +31,26 @@ Production runs a separate copy in /var/www/node/bdportal-server. The
 A change to those data or PL/R can affect both. The production middleware
 and UI require a separate coordinated release before promotion.
 
+## PL/R staging
+
+The srv16 staging root /dbdata/cdb/r_staging is owned by postgres.
+The DEV identity needs traversal through this root and read access to
+newly generated files. Its named ACL is --x on the root with default r-x.
+New files inherit read access under the file mask. Existing exports keep
+their ACLs. Leave the other service entries, owner and group unchanged.
+The worker spool has its own independent permissions.
+
+A successful /pgplrinit checks the interpreter. To test file transfer,
+plot BDNF in the browser and verify that the subsequent GET for the
+returned plot JSON succeeds. From the staging root, for the relative path
+returned by /pgdb/plotdl, check the effective ACL and the bytes via TLS.
+
+```bash
+getfacl -p /dbdata/cdb/r_staging "/dbdata/cdb/r_staging/$plot"
+sudo -u bdportaldev test -r "/dbdata/cdb/r_staging/$plot"
+curl -fsS "https://db.libd.net/dev/bdportal/api/rstaging/${plot/\//%7C}" | cmp - "/dbdata/cdb/r_staging/$plot"
+```
+
 ## DEV publication
 
 Save the previous static files, private settings and unit configuration.
@@ -63,9 +83,12 @@ curl -fsS "$base/api/pgplrinit"
 curl -fsS "$base/api/pgdb/dslist/rnaseq"
 curl -fsS "$base/data/multi_dta.json.gz" | cmp - public/data/multi_dta.json.gz
 sudo systemctl is-active bdportal-server-dev bdportal-genotype-dev-worker
+node test/dev-smoke.mjs
 ```
 
-Expect online, pl/r and a list of active RNA datasets. Verify that unsigned
+Expect online, pl/r and a list of active RNA datasets. The smoke test
+generates one five-sample age plot, verifies the staged JSON and checks
+its marker count. It prints the relative plot path for the ACL checks. Verify that unsigned
 export, staging, degradation and genotype requests are denied. In the browser
 check matrix selection, Browse, VA_PTSD years, RNA Counts and signed-out
 plots. Use the [isolated integration suite](genotype-download.md#isolated-regression-test)

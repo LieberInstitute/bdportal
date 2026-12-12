@@ -34,7 +34,10 @@ export default function RnaExplore({ mdata }) {
     : 'Enter up to 8 genes to plot expression by diagnosis.'
 
   function clearPlot() {
-    if (graph.current) plotly.current?.purge(graph.current)
+    if (graph.current) {
+      plotly.current?.purge(graph.current)
+      graph.current.style.minWidth = '0'
+    }
     setError('')
     setTitle('')
   }
@@ -68,10 +71,18 @@ export default function RnaExplore({ mdata }) {
       ])
       if (node !== graph.current) return
       plotly.current = Plotly
-      const config = { ...figure.config, responsive: true, showSendToCloud: false, displaylogo: false }
-      // a separate heading wraps on narrow screens, unlike an SVG plot title
+      const config = { ...figure.config, responsive: true, showSendToCloud: false, displaylogo: false,
+        toImageButtonOptions: { filename: type+'-'+genes.join('-').replaceAll('/', '_') } }
+      // PL/R computes log2(RPKM + 1). ggplot facets store the axis label in an annotation
       const layout = figure.layout || {}
-      setTitle(layout.title?.text || '')
+      const units = 'log2(RPKM + 1)'
+      if (layout.yaxis?.title === 'log2rpkm') layout.yaxis.title = units
+      for (const label of layout.annotations || []) {
+        if (label.text === 'log2rpkm' && label.textangle === -90) label.text = units
+      }
+      // a separate heading wraps on narrow screens. a single age series may have no legend
+      const heading = layout.title?.text || ''
+      setTitle(age ? [genes.join(', '), heading].filter(Boolean).join(' | ') : heading)
       delete layout.title
       const facets = Object.keys(layout).filter(key => /^xaxis[0-9]*$/.test(key)).length
       node.style.minWidth = facets > 1 ? Math.min(4,facets)*200+'px' : '0'
