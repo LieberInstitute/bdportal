@@ -1,8 +1,7 @@
-import $ from 'jquery'
-import {useEffect, useRef, useState, useReducer } from 'preact/hooks'
+import { useEffect, useId, useRef, useState, useReducer } from 'preact/hooks'
 import './FltMList.css'
 import './ui.css'
-import { hideTooltip, setupTooltips, clearTooltips } from './ui'
+import { setupTooltips, clearTooltips } from './ui'
 /* Core functionality props:
    data = function or object that provides the items with ids and counts
           ATTN: every re-render will reload these data
@@ -68,513 +67,261 @@ function objEq(a, b) {
   return true
 }
 
-function objEqSet(o, set) { // set MUST be a Set() object
-  if (Object.keys(o).length!==set.size) return false
-  for (let k in o)
-    if (!set.has(k)) return false
-  return true
-}
+export function FltMList(props) {
+  const panel = useRef(null)
+  const list = useRef(null)
+  const selection = useRef({onlyStates:{}, appliedStates:{}, initialized:false}).current
+  const [, forceUpdate] = useReducer(n => n + 1, 0)
+  const [expanded, setExpanded] = useState(true)
+  const [lastFocused, setLastFocused] = useState(null)
+  const [overflow, setOverflow] = useState({above:false, below:false})
+  const listId = useId()
+  const fid = props.id
+  const fakeToggle = props.type === 'tglist' || props.type === 'faketoggle'
+  const isToggle = fakeToggle || props.type?.includes('toggle')
+  const isRadio = props.radio || fakeToggle
+  const isHoriz = props.type === 'htoggle' || props.horiz
+  const noCollapse = isToggle || props.nocollapse !== undefined || props.noCollapse !== undefined
+  const titleNoClick = noCollapse || props.notitleclick
+  const dtFilter = typeof props.filter === 'function' ? props.filter(fid) : props.filter
+  const showAgeRange = fid === 'age' && props.ageRange?.length === 2
+  const caption = props.title === undefined ? (id2name[fid] || fid) : props.title
+  const panelLabel = (typeof caption === 'string' && caption.trim()) || id2name[fid] || fid
+  const data = typeof props.data === 'function' ? props.data(fid) : props.data
+  const items = (data || [
+    ['Item-one', 101, 2, 15, 1000, 'This is item-1'],
+    ['Item-two', 202, 1, 42, 2000, 'This is item-2'],
+    ['Item-three', 303, 2, 33, 3000, 'This is item-3'],
+    ['Item-four', 404, 2, 14, 4000, 'This is item-4'],
+    ['Item-five', 508, 2, 52, 5000, 'This is item-5'],
+    ['Item-six', 803, 1, 83, 3000, 'This is item-6'],
+    ['Item-seven', 704, 2, 74, 4000, 'This is item-7'],
+    ['Item-eight', 608, 2, 63, 5000, 'This is item-8']
+  ]).slice()
+  if (props.sort) items.sort((a,b) => b[1] - a[1])
+  const maxCount = items.reduce((max, item) => Math.max(max, item[1]), 0)
+  const tabStop = items.some(item => item[3] === lastFocused) ? lastFocused : items[0]?.[3]
 
-// NOTE: Object.keys() ALWAYS returns a string array
-// convert keys() object to a numeric array SORTED increasingly
-function keysToNumArr(o) {
-    return Object.keys(o).map(Number).sort( (a,b) => a-b )
-}
+  if (dtFilter) {
+    selection.appliedStates = Object.fromEntries(Array.from(dtFilter, id => [id, 1]))
+    if (!selection.initialized) selection.onlyStates = {...selection.appliedStates}
+  }
+  if (items.length) selection.initialized = true
 
-export function FltMList( props ) {
-  // these should persist between re-renders
-  const refDom = useRef(null) //reference to container DOM
-  const refData = useRef({           //    0       1         2          3         4         5
-    fltData:[], //list data: array of [label, xcount, public(1/2), origIdx, oriCount, fullname]
-    onlyStates:{}, //hash set with only selected item indexes (selected origIdx )
-    appliedStates:{}, //appliedStates - string map last applied
-    idMap:{}, //mapping origIdx to its row index in current fltData
-    jqCreated: false,
-    userApply: false, //if since creation the user clicked the Apply button
-    btnApply: null,
-    btnUndo: null,
-    lHeight: 0, //calculated list height
-    shadeRO: null //ResizeObserver keeping the scroll shades in sync
-    //fltSet: null //internal copy of the filter set
-  });
-  const [, forceUpdate] = useReducer((x) => x + 1, 0);
-  //const [selStates, setSelStates]=useState('') //mirrors onlyStates
-  const m=refData.current
+  const changed = !objEq(selection.appliedStates, selection.onlyStates)
+  const count = Object.keys(selection.onlyStates).length
 
-  const fid=props.id; // id must be one of the recognized ones in id2name !
-  const fakeToggle=(props.type=='tglist' || props.type=='faketoggle')
-  const isToggle=(props.type && (fakeToggle || props.type.indexOf('toggle')>=0))
-  const isRadio=props.radio || fakeToggle
+  useEffect(() => {
+    const root = panel.current
+    setupTooltips(root)
+    return () => clearTooltips(root)
+  }, [])
 
-  // if a filter was given, it's the parent responsibility to keep it updated after onApply!
-  // when dtFilter, the object will render selection according to this filter
-  const dtFilter= (typeof props.filter === 'function' ) ? props.filter(fid) : props.filter
-    /* ? props.filter : new Set()
-    m.fltSet=dtFilter */
-  const isHoriz=(props.type==='htoggle' || props.horiz)
-  const noCollapse=(isToggle || typeof props.nocollapse != "undefined" ||
-          typeof props.noCollapse != "undefined") // toggle styles are never collapsible
-  //WARN: when props.data is a function, that is going to be called by EVERY UPDATE
-  // better make it an object updated by the parent only when needed
+  useEffect(() => {
+    if (isHoriz || !expanded) return
+    const scroller = list.current
+    measureOverflow(scroller)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measureOverflow(scroller))
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [expanded, isHoriz, items.length, props.height])
 
-  const gotFltData=props.data ? ( (typeof props.data === 'function') ? props.data(fid) :
-        props.data)  :    [ ['Item-one' , 101, 2, 15, 1000, 'This is item-1'],
-                            ['Item-two'  , 202, 1, 42, 2000, 'This is item-2'],
-                            ['Item-three', 303, 2, 33, 3000, 'This is item-3'],
-                            ['Item-four' , 404, 2, 14, 4000, 'This is item-4'],
-                            ['Item-five' , 508, 2, 52, 5000, 'This is item-5'],
-                            ['Item-six',   803, 1, 83, 3000, 'This is item-6'],
-                            ['Item-seven', 704, 2, 74, 4000, 'This is item-7'],
-                            ['Item-eight', 608, 2, 62, 5000, 'This is item-8']
-                                                      ];
-  //const itemsChanged = (m.fltData.length && oriCountsDiffer(gotFltData, m.fltData));
-  if (gotFltData.length>0) { // make an internal copy for every render?
-       // update fltData for each render:
-      m.fltData.length=gotFltData.length;
-      let maxv=0;
-      gotFltData.forEach( (d,i)=>{
-             //fltData.push(e);
-             m.fltData[i]=d; //dtaNames index (id)-1 -> fltData index
-             if (d[1]>maxv) maxv=d[1];
-      })
-      if (props.sort) { //sort by
-         m.fltData.sort( (a, b)=> b[1]-a[1])
-      }
-      m.fltData.forEach( (d,i)=>{
-        m.idMap[d[3]]=i
-        d[6]=Math.round(d[1]*100/maxv)
-      })
+  function measureOverflow(scroller) {
+    const above = scroller.scrollTop > 1
+    const below = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1
+    setOverflow(current => current.above === above && current.below === below ? current : {above, below})
   }
 
-  if (dtFilter) { // && dtFilter.size>0 ?
-      // when props.filter is given, this will override the current onlyStates and appliedStates!
-      // in order to avoid this, any re-render should ONLY happen after
-      // onApplyClick() updated the filter data backend (props.filter and props.data)
-      /*
-      m.onlyStates={} // or for (const k in m.onlyStates) delete m.onlyStates[k]
-      dtFilter.forEach( e => m.onlyStates[e]=1 )
-      m.appliedStates=Object.assign({}, m.onlyStates) // make a full copy of m.OnlyStates
-      //now this update should take care of showing the right filter selection
-      */
-      m.appliedStates={}
-      dtFilter.forEach( e => m.appliedStates[e]=1 )
-
-     if (!m.jqCreated) { //first render (!mounting)
-        m.onlyStates=Object.assign({}, m.appliedStates)
-     }
-
+  function focusListAfterControl(e) {
+    // apply, undo, or clearing a chip can remove the focused button
+    if (e?.detail !== 0) return
+    requestAnimationFrame(() => {
+      const root = panel.current
+      const target = list.current?.offsetParent
+        ? list.current.querySelector('.lg-item[tabindex="0"]')
+        : root?.querySelector('.coll-glyph')
+      target?.focus()
+    })
   }
 
-  const showAgeRange=(fid=='age' && props.ageRange && props.ageRange.length===2)
-  useEffect(()=> {
-      if (m.fltData.length===0) {
-        return;
-      }
-      const dom=$(refDom.current)
-      if (!m.jqCreated) {
-        // -- after first render:
-        m.jqCreated=true;
-      }
-      //-- do I need this for every render?
-      //firstRender(dom) //, notifyUpdate);
-      m.btnApply = dom.find('.lg-apply')
-
-      //console.log(`FltMList ${fid} creating with filter size: ${dtFilter.size}`);
-      //dom.find('.coll-glyph').html(arrowLeft)
-      if (isToggle && !isHoriz) {
-        // vertical toggle lists (e.g. Datasets) scroll too: same shade handling
-        checkScrollShader(dom.find('ul.lg-toggler'))
-      }
-      if (!isToggle) {
-         if (props.undo) m.btnUndo = dom.find('.btn-undo')
-        // add scrolling shading
-        //if (dtFilter.size===0) unCollapse(dom);
-        // after every render:
-        //if (li && li.position) {
-          //m.lHeight=Math.round(li.position().top+li.outerHeight(true))
-          const jscroller=dom.find('.lg-scroller')
-          checkScrollShader(jscroller)
-          //if (noCollapse) return;
-        //}
-        showOnlyItems()
-       // -- uncollapse if no selection
-        if (Object.keys(m.onlyStates).length===0)
-           unCollapse()
-      }
-
-  }) // useEffect after every render
-  
-  useEffect( () => {
-    //const dom=$(refDom.current) //points to the container div of this component
-
-    //if (fid=='sex') console.log(` 000000000 >>> ${fid} FltMList mounting ! `)
-    //return ()=>{  if (fid=='sex')
-    //   console.log(`  xxxxxxxxx <<< ${fid} FltMList dismounting ! `)
-    // }
-    // --- enable tooltips:
-    setupTooltips(refDom.current)
-    return ()=>{ clearTooltips(refDom.current); if (m.shadeRO) { m.shadeRO.disconnect(); m.shadeRO=null } }
-  }, []); 
-
-
-   function updateFromFilter() { //this should not be needed
-     if (dtFilter) {
-       m.onlyStates={} // or for (const k in m.onlyStates) delete m.onlyStates[k]
-       dtFilter.forEach( e => m.onlyStates[e]=1 )
-       m.appliedStates=Object.assign({}, m.onlyStates)
-       forceUpdate()
-     }
-   }
-
-  function applyFilter(noupdate) {
-
-    /* if (Object.keys(m.onlyStates).length===m.fltData.length) {
-        //the silly case when all items are selected!
-        m.onlyStates={}
-    }*/
-    m.appliedStates=Object.assign({}, m.onlyStates)
-    if (dtFilter && props.updateFilter) { //auto-update of filter Set requested
+  function applyFilter(e) {
+    selection.appliedStates = {...selection.onlyStates}
+    if (dtFilter && props.updateFilter) {
       dtFilter.clear()
-      Object.keys(m.onlyStates).map(Number).forEach( k => dtFilter.add(k) )
+      Object.keys(selection.onlyStates).map(Number).forEach(id => dtFilter.add(id))
     }
-    //note that the onApply() callback is called AFTER the filter was updated
-    if (props.onApply) {
-      props.onApply(m.onlyStates, fid)
-    }
-
-    if (noupdate) return
-    forceUpdate() //trigger an update
-    //notifyUpdate(fid); //broadcast the new counts update to other components
-  }
-
-  function filterChanged() { //test to determine if the Apply button should be shown
-      /*
-      if (Object.keys(m.appliedStates).length===0 &&
-          (Object.keys(m.onlyStates).length===m.fltData.length)) {
-            //deal with the silly case when all items are selected - set filter to all
-            // silently apply a full filter !
-            m.appliedStates=Object.assign({}, m.onlyStates) //object copy
-            if (dtFilter && props.updateFilter) { //auto-update of filter Set requested
-                dtFilter.clear()
-                Object.keys(m.onlyStates).map(Number).forEach( k => dtFilter.add(k) )
-            }
-            return false;
-      }
-      */
-      return (!objEq(m.appliedStates, m.onlyStates))
-  }
-
-  function onClickClearAll(e) { //also applies the filter!
-    if (showAgeRange) {
-      props.ageRange.length=0
-    }
-    deselectAll(true)
-    doApply()
-  }
-
-  function deselectAll(noupd) {
-    m.onlyStates={}
-    if (noupd) return
-    //showOnlyItems()
-    unCollapse()
+    props.onApply?.(selection.onlyStates, fid)
+    if (!Object.keys(selection.onlyStates).length) setExpanded(true)
     forceUpdate()
-    //setSelStates(m.onlyStates)
+    focusListAfterControl(e)
   }
 
-  function showOnlyItems() {
-    const ol=$(refDom.current).find('.lg-only')
-    ol.hide()
-    let oitems=ol.find('.lg-only-item')
-    oitems.off('click')
-    oitems.remove()
-    const selChanging=filterChanged()
-    const itClass=selChanging ? 'lg-only-item lg-only-item-ch' : 'lg-only-item';
-    if (Object.keys(m.onlyStates).length) {
-        ol.append(
-          Object.keys(m.onlyStates).map( k=>Number(m.idMap[k]) ).sort((a,b)=>a-b).map(
-            k => `<span class="${itClass}" key=${k} id="o${m.fltData[k][3]}">${m.fltData[k][0]}</span>`
-          ))
-        ol.show()
-        oitems=ol.find('.lg-only-item')
-        oitems.on('click', e=>{
-          if (!e.target.id || e.target.id.length<2) return
-          const id=Number(e.target.id.substring(1))
-          //console.log(" id=", id, " list idx:", m.idMap[id])
-          const t=$(e.target).closest('.lg-panel').find('.lg-item')[m.idMap[id]]
-          unselectItem($(t), id)
-          //applyFilter() //-- no
-        })
-    } else if (showAgeRange) {
-         let [amin, amax]=props.ageRange
-         let pre=""
-         if (amin<0 && amax<0) {
-          amin=Math.round(amin*52+40)
-          amax=Math.round(amax*52+40)
-          pre= "PCW"
-         }
-         ol.append(`<span class="lg-only-item" key="ar" id="oar">${amin} - ${amax} ${pre}</span>`)
-         ol.show()
-         ol.find('.lg-only-item').on('click', () => { onClickClearAll() })
-    }
+  function clearFilter(e) {
+    if (showAgeRange) props.ageRange.length = 0
+    selection.onlyStates = {}
+    applyFilter(e)
   }
 
-  function showApplyButton() {
-    const ch=filterChanged()
-    const numonly=Object.keys(m.onlyStates).length;
-    const undo=(ch && Object.keys(m.appliedStates).length>0)
-    if (ch) {
-      if (m.btnUndo) {
-         if (undo) m.btnUndo.show()
-             else m.btnUndo.hide()
-      }
-      let atxt='Apply'
-      if (numonly==0) {
-        atxt='&#x2715;'
-        if (isToggle) $(refDom.current).find('.lg-tdismiss').hide()
-      } //else if (isToggle) $(refDom.current).find('.lg-tdismiss').show()
-      m.btnApply.html(`<span>${atxt}</span>`)
-      m.btnApply.show()
-    }
-     else  {
-      if (isToggle) $(refDom.current).find('.lg-tdismiss').show(numonly>0)
-      if (m.btnUndo) m.btnUndo.hide()
-       m.btnApply.hide()
-     }
+  function undoSelection(e) {
+    selection.onlyStates = {...selection.appliedStates}
+    forceUpdate()
+    focusListAfterControl(e)
   }
 
-  function selectItem(t, id, ctrl) {
-    const forbidMulti=(isRadio && !(fakeToggle && ctrl))
-    if (forbidMulti)  {
-       m.onlyStates={} //deselect all first!
-       t.siblings().removeClass('lg-sel lg-sel-ch')
-    }
-    m.onlyStates[id]=1
-    t.addClass('lg-sel')
-    if (filterChanged()) {
-      t.siblings('.lg-sel').addClass('lg-sel-ch')
-      t.addClass('lg-sel-ch')
-    } else {
-      t.siblings('.lg-sel').removeClass('lg-sel-ch')
-    }
-    if (!isToggle) showOnlyItems()
-    showApplyButton()
+  function removeChip(e, id) {
+    delete selection.onlyStates[id]
+    forceUpdate()
+    focusListAfterControl(e)
   }
 
-  function unselectItem(t, id) {
-   t.removeClass('lg-sel lg-sel-ch')
-   delete m.onlyStates[id]
-   if (filterChanged()) {
-     t.siblings('.lg-sel').addClass('lg-sel-ch')
-   } else {
-     t.siblings('.lg-sel').removeClass('lg-sel-ch')
-   }
-   if (!isToggle) showOnlyItems()
-   showApplyButton()
-  }
-
-  function onClickList(e) {
-    let t=$(e.target)
-    e.preventDefault()
-    if (showAgeRange) { // or "frozen" due to a brList being applied?
-      // disable interaction, show a toast/alert about it
-      if (props.onNoClickInfo) props.onNoClickInfo(fid, 'age-range') //reason shown
+  function selectItem(id, multi) {
+    if (showAgeRange) {
+      props.onNoClickInfo?.(fid, 'age-range')
       return
     }
-    if (!t.hasClass('lg-item')) {
-      t=t.closest('.lg-item')
-      if (t.length==0) return
-    }
-    const id=parseInt(t[0].id)
-    if (isNaN(id)) return
-    if (m.onlyStates[id] && (!isRadio || (fakeToggle&& (Object.keys(m.onlyStates).length===1 || e.ctrlKey)) ) ) {
-          unselectItem(t, id);
-          if (props.onClickItem) props.onClickItem(id, fid, Object.keys(m.onlyStates))
+    const selected = selection.onlyStates[id]
+    const canDeselect = !isRadio || (fakeToggle && (Object.keys(selection.onlyStates).length === 1 || multi))
+    if (selected && canDeselect) {
+      delete selection.onlyStates[id]
     } else {
-          selectItem(t, id, e.ctrlKey);
-          if (props.onClickItem) props.onClickItem(id, fid, Object.keys(m.onlyStates))
+      if (isRadio && !(fakeToggle && multi)) selection.onlyStates = {}
+      selection.onlyStates[id] = 1
     }
-  }
-
-  function checkScrollShader(jscroller) {
-    const el=jscroller.get(0)
-    if (!el) return
-    m.lHeight=el.scrollHeight
-    jscroller.off('scroll')
-    scrollShader(jscroller);
-    jscroller.on('scroll', (e) => scrollShader($(e.target)) );
-    // the list height can change after mount (collapse, parent-driven max-height,
-    // font loading), so re-evaluate the shades whenever the scroller is resized
-    if (!m.shadeRO && typeof ResizeObserver!=='undefined') {
-      m.shadeRO=new ResizeObserver( () => scrollShader(jscroller) )
-      m.shadeRO.observe(el)
-    }
-  }
-
-  function unCollapse() {
-    if (isToggle) return
-    const jc=$(refDom.current)
-    const t=jc.find('.lg-title');
-    if (t) {
-        const p=jc.find('.lg-lst')
-        p.collapse('show')
-        jc.removeClass('lg-collapsed')
-        if (m.lHeight<4)  //refresh scroll shader
-            checkScrollShader(p.find('.lg-scroller'))
-    }
-  }
-
-  function collapse() {
-    if (isToggle) return
-    const jc=$(refDom.current)
-    jc.find('.lg-lst').collapse('hide');
-    jc.addClass('lg-collapsed');
-    //t.find('.coll-glyph').html(arrowDown);
-  }
-
-  function onClickApply() {
-    m.userApply=true
-    doApply()
-  }
-
-  function doApply() { //when clicking the Apply button
-      //hideTooltip(m.btnApply) 
-      applyFilter() //onlyStates string is applied, call props.onApply() handler
-      if (isToggle || noCollapse)  return
-
-      //if (Object.keys(m.onlyStates).length>0) collapse()
-      //else unCollapse()
-      if (Object.keys(m.onlyStates).length==0) unCollapse()
-  }
-
-  function onSelUndo() {
-    m.onlyStates=Object.assign({}, m.appliedStates)
+    props.onClickItem?.(id, fid, Object.keys(selection.onlyStates))
     forceUpdate()
   }
 
-  function toggleCollapse(e) {
-    //const t=$(refDom.current).find('.lg-title')
-    const t=$(refDom.current)
-    //const p = t.closest('.lg-panel').find('.lg-lst')
-    if(!t.hasClass('lg-collapsed')) collapse()
-                 else unCollapse()
-  }
-
-  // show the top/bottom shades only when the list actually scrolls and there is
-  // hidden content in that direction (live measurements, 1px tolerance)
-  function scrollShader(t) {
-    const el=t.get(0)
-    if (!el) return
-    const l = t.closest('.lg-panel').find('.lg-lst');
-    const canScroll = el.scrollHeight - el.clientHeight > 1
-    const y = el.scrollTop
-    if (canScroll && y>1) l.find('.lg-topshade').show();
-    else l.find('.lg-topshade').hide();
-    if (canScroll && y + el.clientHeight < el.scrollHeight - 1) l.find('.lg-bottomshade').show();
-    else l.find('.lg-bottomshade').hide();
-  }
-
-  function itemClass(oid) {
-    const fltch=filterChanged()
-    let cl = (m.onlyStates[oid]>0) ? (fltch ? 'lg-sel lg-sel-ch'  : 'lg-sel') : ''
-    if (m.appliedStates[oid]>0) cl=cl.length ? `${cl} lg-applied` : 'lg-applied'
-    return cl
-  }
-
-  function lockStatus(pd) {
-    if (!pd) return null;
-    return (pd===1) ? <span class="lg-item-lock"> </span> :
-                      <span class="lg-item-pub"> </span>
-  }
-
-
-   /*
-   if (fid==='proto' && !isHoriz) {
-      dom.find('.lg-item').css({ "font-size":"14px"})
-      dom.find('.lg-count').css({ "font-size":"13px"})
+  function onItemKeyDown(e, id, index) {
+    if (fakeToggle && (e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      if (!e.repeat) selectItem(id, true)
+      return
     }
-    */
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    let next = index
+    if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = items.length - 1
+    else if (e.key === 'ArrowUp' || (isHoriz && e.key === 'ArrowLeft')) next--
+    else if (e.key === 'ArrowDown' || (isHoriz && e.key === 'ArrowRight')) next++
+    else return
 
-  function renderItems() {
-    const showBars = !isHoriz && (typeof props.nobars == 'undefined')
-    //if (fid=="sex")
-   //  console.log("renderItems() called with m.onlyStates=", Object.keys(m.onlyStates))
-    let itclass = isHoriz ? 'lg-item-h': (fid==='proto' ? 'lg-it-proto' : '')
-    return (m.fltData.map( (d)=>{
-      return (<li class={`d-flex flex-row align-items-center justify-content-between lg-item ${itclass} ${itemClass(d[3])}`}
-        id={d[3]} key={`${d[3]}_${String(Date.now()).substring(4)}`}>
-      <span class="lg-item-th">{lockStatus(d[2])}{d[0]}</span>
-      { isHoriz && <span class="lg-spacer"> </span>}
-      <span class="lg-item-counts" >
-        { showBars &&  <span class="lg-item-bar"> <span class="lg-item-bar-v"
-             style={ {width: `${d[6]}%` }} > </span> </span>
-        }
-        <span class={`badge-primary badge-pill lg-count ${d[1]===0?"lg-count-0":""}`}>{d[1]}</span>
-      </span>
-      </li>) } ))
+    e.preventDefault()
+    const target = list.current.querySelectorAll('.lg-item')[Math.max(0, Math.min(items.length - 1, next))]
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest', inline:'nearest'})
   }
 
-  let addclass="noselect lg-panel"
-  if (isToggle) addclass=`${addclass} lg-collapsed`
-  if (props.class) addclass=`${addclass} ${props.class}`
-
-  const showOnly = (!isToggle && (Object.keys(m.onlyStates).length>0 || showAgeRange))
-  const showApply=filterChanged()
-  const showApplyContent = () => Object.keys(m.onlyStates).length>0 ? <span>Apply</span> : <span>&#x2715;</span>
-  const showSelUndo=(showApply && Object.keys(m.appliedStates).length>0)
-  //const showSelUndo=true
-  // --- render FltMList ---
-  //if (fid==='sex')
-  //  console.log(">>>>>- rendering sex FltMlist with onlyStates=", Object.keys(m.onlyStates), " applied=", Object.keys(m.appliedStates))
-  //console.log(">>>>>- rendering| onlyStates:", Object.keys(m.onlyStates), " isToggle:",isToggle, ", showOnly:", showOnly)
-  //   "  applied:", Object.keys(m.appliedStates), " showApply:", showApply)
-
-  // ################## rendering component here:
-  const caption=(typeof props.title !== 'undefined') ? props.title : (id2name[props.id] || props.id)
-  const titleNoClick=( noCollapse || props.notitleclick )
-  const titleClass= fid=='dset' ? "lg-title lg-dset-title" : "lg-title"
-  const toggleClass = isHoriz ? "lg-toggler d-flex justify-content-around" :
-                                "lg-toggler";
-  const numhl=Object.keys(m.onlyStates).length //number of highlighted items
-  const showTDismiss=(isToggle && numhl>0) //to display the clear/dismiss button in the caption of toggle panels
-  // lg-only needs this? key={String(Date.now()).substring(4)}
-  return (
-       <div class={addclass} ref={refDom} id={props.id} style={{ width : (props.width ? props.width : "auto") }}>
-        <div class={titleClass}>
-          <span onClick={titleNoClick ? null : toggleCollapse} class={titleNoClick ? "lg-tcaption" : "lg-tcaption lg-clickable" }>
-           {caption} <span class="lg-tdismiss" onClick={onClickClearAll} key={String(Date.now()-10).substring(4)}
-                   style={ showTDismiss ? { display:"inline-block"} : { display: "none"}}>&#x2715;</span>
+  function renderItem(item, index) {
+    const [label, value, access, id] = item
+    const selected = Boolean(selection.onlyStates[id])
+    const applied = Boolean(selection.appliedStates[id])
+    const itemType = isHoriz ? 'lg-item-h' : fid === 'proto' ? 'lg-it-proto' : ''
+    const classes = ['lg-item', 'd-flex', 'justify-content-between', itemType,
+      selected && 'lg-sel', selected && changed && 'lg-sel-ch', applied && 'lg-applied'].filter(Boolean).join(' ')
+    const showBars = !isHoriz && props.nobars === undefined
+    return (
+      <li key={id}>
+        <button type="button" data-id={id} class={classes} aria-pressed={selected}
+          aria-label={`${label}, ${value}${access === 1 ? ', restricted' : ''}`}
+          aria-disabled={showAgeRange || undefined} tabIndex={tabStop === id ? 0 : -1}
+          onFocus={() => setLastFocused(id)} onKeyDown={e => onItemKeyDown(e, id, index)}
+          onClick={e => selectItem(id, e.ctrlKey || e.metaKey)}>
+          <span class="lg-item-th">
+            {access > 0 && <span class={access === 1 ? 'lg-item-lock' : 'lg-item-pub'} aria-hidden="true" />}
+            {label}
           </span>
-          <span class="float-right d-flex justify-content-center align-items-center">
-             {(!isToggle && props.undo) && <span class="btn-undo" onClick={onSelUndo} key={String(Date.now()-10).substring(4)}
-                  style={ showSelUndo ? { display:"inline-block"} : { display: "none"}}><img class="btn-undo-icon" /></span>
-             }
-             <span class="lg-apply" onClick={onClickApply} key={String(Date.now()).substring(4)}
-                 style={ (showApply) ? { display:"inline"} : { display: "none"}}> {showApplyContent()} </span>
-             { !noCollapse && <span className="coll-glyph" onClick={toggleCollapse}> </span> }
-           </span>
-        </div>
-          { isToggle ? <div class={isHoriz ? "lg-tlst" : "lg-lst lg-tlst"}>
-                  <ul class={toggleClass} onClick={onClickList}
-                       style={ fakeToggle ? { maxHeight : props.height ? props.height  : "8.6rem"}:{}}>
-                  {renderItems()} </ul>
-                  { !isHoriz && <div class="lg-topshade"> </div> }
-                  { !isHoriz && <div class="lg-bottomshade"> </div> }
-                </div>
-          :
-          <ul class="collapse show lg-lst" onClick={onClickList}>
-           <div class="lg-scroller" style={{ maxHeight : props.height ? props.height  : "8.6rem"}}>
-              {renderItems()}
-           </div>
-           <div class="lg-topshade"> </div>
-           <div class="lg-bottomshade"> </div>
-          </ul> }
-        <div class="lg-only" style={showOnly ? "display:block;" : "display:none;"}>
-           <span class="lg-only-lb" data-toggle="tooltip" title="Dismiss selection" onClick={onClickClearAll}>&#x2715;</span>
+          {isHoriz && <span class="lg-spacer" />}
+          <span class="lg-item-counts">
+            {showBars && <span class="lg-item-bar">
+              <span class="lg-item-bar-v" style={{width:`${maxCount ? Math.round(value * 100 / maxCount) : 0}%`}} />
+            </span>}
+            <span class={`badge-primary badge-pill lg-count${value === 0 ? ' lg-count-0' : ''}`}>{value}</span>
+          </span>
+        </button>
+      </li>
+    )
+  }
 
+  function toggleCollapse() {
+    setExpanded(value => !value)
+  }
+
+  let ageCaption
+  if (showAgeRange) {
+    const [min, max] = props.ageRange
+    ageCaption = min < 0 && max < 0
+      ? `${Math.round(min * 52 + 40)} - ${Math.round(max * 52 + 40)} PCW`
+      : `${min} - ${max}`
+  }
+
+  return (
+    <div ref={panel} id={fid}
+      class={`noselect lg-panel lg-filter${isToggle || !expanded ? ' lg-collapsed' : ''}${props.class ? ` ${props.class}` : ''}`}
+      style={{width:props.width || 'auto'}}>
+      <div class={`lg-title${fid === 'dset' ? ' lg-dset-title' : ''}`}>
+        <div class="lg-title-start">
+          <span class={titleNoClick ? 'lg-tcaption' : 'lg-tcaption lg-clickable'}
+            onClick={titleNoClick ? undefined : toggleCollapse}>{caption}</span>
+          {isToggle && count > 0 && Object.keys(selection.appliedStates).length > 0 && (
+            <button type="button" class="lg-tdismiss lg-plain-button" aria-label={`Clear ${panelLabel} selection`}
+              onClick={clearFilter}>&#x2715;</button>
+          )}
         </div>
-       </div>
-     )
+        <div class="lg-title-actions">
+          {!isToggle && props.undo && changed && Object.keys(selection.appliedStates).length > 0 && (
+            <button type="button" class="btn-undo" aria-label={`Undo ${panelLabel} changes`} onClick={undoSelection}>
+              <span class="btn-undo-icon" aria-hidden="true" />
+            </button>
+          )}
+          {changed && (
+            <button type="button" class="lg-apply" style={{display:'inline'}}
+              aria-label={count ? `Apply ${panelLabel} filter` : `Apply cleared ${panelLabel} filter`} onClick={applyFilter}>
+              {count ? 'Apply' : <span aria-hidden="true">&#x2715;</span>}
+            </button>
+          )}
+          {!noCollapse && (
+            <button type="button" class="coll-glyph lg-plain-button" aria-expanded={expanded} aria-controls={listId}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${panelLabel}`} onClick={toggleCollapse} />
+          )}
+        </div>
+      </div>
+
+      <div class={`lg-lst${isToggle ? ' lg-tlst' : ''}`} hidden={!expanded}>
+        <div class="lg-viewport">
+          <ul id={listId} ref={list} role="list" aria-label={`${panelLabel} choices`}
+            class={isToggle ? `lg-toggler${isHoriz ? ' d-flex justify-content-around' : ''}` : 'lg-scroller'}
+            onScroll={isHoriz ? undefined : e => measureOverflow(e.currentTarget)}
+            style={!isToggle || fakeToggle ? {maxHeight:props.height || '8.6rem'} : undefined}>
+            {items.map(renderItem)}
+          </ul>
+          {!isHoriz && overflow.above && <div class="lg-topshade" aria-hidden="true" />}
+          {!isHoriz && overflow.below && <div class="lg-bottomshade" aria-hidden="true" />}
+        </div>
+        {!isHoriz && (overflow.above || overflow.below) && (
+          <div class="lg-overflow-cues" aria-hidden="true">
+            {overflow.above && <span>&uarr; More above</span>}
+            {overflow.below && <span>More below &darr;</span>}
+          </div>
+        )}
+      </div>
+
+      {!isToggle && (count > 0 || showAgeRange) && (
+        <div class="lg-only">
+          <button type="button" class="lg-only-lb lg-plain-button" data-toggle="tooltip" title="Dismiss selection"
+            aria-label={`Clear ${panelLabel} selection`} onClick={clearFilter}>&#x2715;</button>
+          {items.filter(item => selection.onlyStates[item[3]]).map(([label, , , id]) => (
+            <button key={id} type="button" class={`lg-only-item${changed ? ' lg-only-item-ch' : ''}`}
+              aria-label={`Remove ${label} from ${panelLabel} selection`}
+              onClick={e => removeChip(e, id)}>{label}</button>
+          ))}
+          {showAgeRange && count === 0 && (
+            <button type="button" class="lg-only-item" aria-label="Dismiss age range" onClick={clearFilter}>
+              {ageCaption}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
-
-
-
