@@ -12,7 +12,7 @@ const {chromium}=require('playwright')
 const {routes}=require('../genotype/api')
 const {tick}=require('../genotype/worker')
 
-test('matrix and browse submit authenticated jobs to the same release CLI',async t=>{
+test('matrix and browse submit authenticated jobs to the same release CLI',{timeout:60000},async t=>{
   const root=process.env.GT_TEST_ROOT
   assert.ok(root && process.env.PGHOST===root)
   const db=new Client()
@@ -38,7 +38,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
     spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
     products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
     releaseHash:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'release/release.json'))).digest('hex')}
-  const secret=crypto.randomBytes(32)
+  const secret=crypto.randomBytes(32).toString('hex')
   const tok=jwt.sign('tester',secret)
   const app=express()
   app.use(express.json(),express.urlencoded({extended:false}))
@@ -47,9 +47,19 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   app.post('/dev/bdportal/api/auth',(_req,res)=>res.json({signed_user:'tester',token:tok}))
   app.post('/dev/bdportal/api/ulog',(_req,res)=>res.send('OK'))
   app.get('/dev/bdportal/api/ruthere',(_req,res)=>res.send('online'))
+  let reportDegradation
+  const browserDegradation=new Promise(resolve=>{reportDegradation=resolve})
+  app.post('/dev/bdportal/api/stdata',async (req,res)=>{
+    const response=await fetch(mwBase+'/stdata',{method:'POST',body:new URLSearchParams(req.body)})
+    res.status(response.status)
+    const disposition=response.headers.get('content-disposition')
+    if (disposition) res.set('Content-Disposition',disposition)
+    res.end(Buffer.from(await response.arrayBuffer()))
+    reportDegradation({status:response.status,query:req.query,body:req.body,disposition})
+  })
   const metadata={sex:['Male','Female'],race:['Test'],mod:['Test'],dtypes:['rnaseq','dnam450','dnamwgbs','wgs','scrnaseq','smallrnaseq'],
     dx:[[1,'TEST','Synthetic',1,0,0,0,0,0,0]],reg:[[1,'TEST','Synthetic',1,0,0,0,0,0,0]],
-    datasets:Array.from({length:6},()=>[]),sdata:Array.from({length:6},()=>[]),
+    datasets:[[[1,'Astellas_DG',1,1,1,'']],[],[],[],[],[]],sdata:[[[1,'R123456',1,1,1]],[],[],[],[],[]],
     brains:[[1,763,1,1,1,40,1,1,0,1,0],[2,1000,1,1,2,40,1,1,0,1,0]]}
   app.get('/dev/bdportal/data/multi_dta.json.gz',(_req,res)=>res.end(gzipSync(JSON.stringify(metadata))))
   app.use('/dev/bdportal',express.static(path.join(root,'web')))
@@ -170,7 +180,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
     env:{...process.env,BDPORTAL_BIND_HOST:'127.0.0.1',DEV_PORT:'0',DB_SRV:root,
       DB_USER:process.env.PGUSER,AUTH_URL:new URL('/identity',base).href,
       R_FILE_STAGING:stageDir,BDPORTAL_H5BASE:h5Dir,
-      JWTSHH:'isolated-secret',GENOTYPE_CONFIG:configFile},
+      JWTSHH:secret,GENOTYPE_CONFIG:configFile},
     stdio:['ignore','pipe','pipe']})
   t.after(()=>mw.kill())
   const port=await new Promise((resolve,reject)=>{
@@ -183,7 +193,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   })
   const mwBase='http://127.0.0.1:'+port
   assert.equal(await (await fetch(mwBase+'/ruthere')).text(),'online')
-  const mwToken=jwt.sign('tester','isolated-secret')
+  const mwToken=tok
   const mwPost=(route,data)=>fetch(mwBase+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   const realPost=(route,data)=>mwPost('/gtreq'+route,data)
   assert.equal((await realPost('/options',{tok:mwToken})).status,403)
@@ -315,4 +325,20 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   ])
   assert.equal(download.suggestedFilename(),'genotypes-'+browse+'.tar')
   assert.equal(await download.failure(),null)
+
+  const rna=await browser.newPage()
+  rna.setDefaultTimeout(5000)
+  await rna.goto(base+'#/rna/sel')
+  await rna.locator('#dset .lg-item').first().click()
+  const degradation=rna.getByRole('button',{name:'Degradation data'})
+  await degradation.waitFor()
+  assert.equal(await degradation.isDisabled(),true)
+  await login(rna)
+  await degradation.click()
+  const receipt=await browserDegradation
+  assert.equal(receipt.status,200)
+  assert.deepEqual(receipt.query,{})
+  assert.equal(receipt.body.tok,tok)
+  assert.equal(receipt.body.file,degradationFile)
+  assert.match(receipt.disposition,/attachment.*Astellas_DG\.degradation\.rda/)
 })
