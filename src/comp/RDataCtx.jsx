@@ -3,6 +3,7 @@ import { useContext, useState, useRef, useEffect } from "preact/hooks";
 import {  createContext } from "preact";
 import { strFromU8, decompressSync } from "fflate"
 import {APP_BASE_URL, MW_SERVER} from '../appcfg'
+import {formatBrNum} from './gutils'
 
 //---------- this module holds a lot of global data for the RNAseq part of the app --------
 //same with loaded dtypes entries appended to ["rnaseq", "dnam" ] so far..
@@ -60,9 +61,9 @@ export const dtaNames = {
     dspubIdx: {}, // { "restricted":1, 'public': 2 },
     */
     // hard-coded for now (an array for each xp type, like dset)
-    proto: [ [1, 'PolyA', 'Ribo-Zero HMR', 'Ribo-Zero Gold'],
+    proto: [ [1, 'PolyA', 'Ribo-Zero HMR', 'Ribo-Zero Gold', 'Unrecorded'],
              [2, '450k'],
-             [3, 'WBGS'],
+             [3, 'WGBS'],
              [4,  'WGS'],
             ],
     // ---- experiment type independent:
@@ -76,7 +77,7 @@ export const dtaNames = {
     ageRanges:   [[0], [0.01, 15.99],[16, 64.99], [AGE_LAST_RANGE] ]
 };
 
-//hard coding dataset Deg files by RNASeq dataset index, for now
+// keyed by persistent dataset ID, independent of the visible dataset order
 const datasetDegFiles= [ 'deg',
    'Astellas_DG.degradation.rda',
    'BrainSeq_Phase1.degradation.rda',
@@ -93,13 +94,13 @@ const eqtl_DE_devel= [ 'eqtlde',
 ];
 
 export function getDatasetDegFile(dix) {
-  const r=datasetDegFiles[dix];
+  const r=datasetDegFiles[allDset2db[0]?.[dix]];
   if (r) return r
   return ''
 }
 
 export function getEqtlUrls(dix) {
-  const r= eqtl_DE_devel[dix];
+  const r=eqtl_DE_devel[allDset2db[0]?.[dix]];
   if (r) return r;
   return ['','','']
 }
@@ -411,7 +412,8 @@ export const dtBrXCounts = {
 export const dtFilters = {
    reg: new Set(),
    dx: new Set(),
-   proto: new Set(), // 1, 2 , 3
+   proto: new Set(),
+   subset: new Set(), // year within a single RNA dataset
    dset: new Set(),
    age: new Set(),
    ageRange: [], // when set and has exactly 2 values, overrides age Set!
@@ -433,7 +435,9 @@ export const dtFilters = {
 }
 //=======================
 
-const dtaAgeRanges=dtaNames.ageRanges;
+// counts for each year with the other RNA filters applied
+export const subsetCounts = new Map()
+
 
 export function haveBrListFilter() {
   return (dtFilters.brSet.size>0)
@@ -446,38 +450,24 @@ export function clearBrListFilter() {
   updateCounts()
 }
 
-export function applyBrList(brlist) { //'Br'
-  if (brlist.length==0) return 0;
-  const bridxs=[]
-  for (let i=0;i<brlist.length;i++) {
-    let e=brlist[i]
-    let v=parseInt(e.replace('Br',''))
-    if (v>0) v=dtaBrIdx[0][v]; //map brint to brix
-    if (v) bridxs.push(v)
+export function applyBrList(brlist) {
+  const indices=new Set()
+  for (const id of brlist) {
+    const match=/^(?:Br)?(\d+)$/i.exec(String(id).trim())
+    const idx=match && dtaBrIdx[0][Number(match[1])]
+    if (idx && !dtaBrains[idx][10]) indices.add(idx)
   }
-  if (bridxs.length==0) {
-    return 0;
-  }
+  if (!indices.size) return 0
   clearFilters(true)
-  for(let i=0;i<bridxs.length;i++) {
-     dtFilters.brSet.add(bridxs[i])
-  }
+  for (const idx of indices) dtFilters.brSet.add(idx)
   updateCounts()
-  return bridxs.length
+  return indices.size
 }
 
-function age2RangeIdx(a) { //age is converted in a 1-based index into a dtaAge label index
-  a=Math.floor(a * 10) / 10;
-  if (a<0) return 1; //fetal
-  if (a===0.0) return 2;
-  let len=dtaAgeRanges.length;
-  if (a>=AGE_LAST_RANGE) return len;
-  --len;
-  for (let i=1;i<len;++i) {
-    let ar=dtaAgeRanges[i];
-    if (a>=ar[0] && a<=ar[1]) return i+1;
-  }
-  return 0;
+function age2RangeIdx(age) {
+  if (age < 0) return 1
+  if (age < 16) return 2
+  return age < AGE_LAST_RANGE ? 3 : 4
 }
 
 const ageWarn = (a,ctx) => {
@@ -593,13 +583,6 @@ export function loadData(allData) {
       dtn.length=0; dtn.push(e);
       Array.prototype.push.apply(dtn, allData[e]);
   });
-  //FIXME: patch long ancestry names:
-  const nrace=dtaNames.race
-  for (let i=1;i<nrace.length;i++) {
-    if (nrace[i]=='Multi-Racial') nrace[i]='Multi'
-    else if (nrace[i]=='Native American') nrace[i]='NA'
-  }
-
   //reg JSON has counts per xdtype, dx JSON has SUBJECT counts per xdtype
   //>>>>> here we load dtOriCounts.reg[1..] and dtBrOriCounts.dx[1..]
   allReg2db.length=1;
@@ -777,7 +760,6 @@ export function loadData(allData) {
   });
 
   //now load allData.sdata
-  for (let i=0;i<dtXall.length;i++) dtXall[i].length=0;
   dtXall.length=0;
   smpBrTotals.length=0;
   br2Smp.length=0;
@@ -827,7 +809,7 @@ export function loadData(allData) {
     // dtOriCounts.reg were loaded earlier from xdata.reg
 
     //-- these are subject counts spread by per experimental type
-    const bdxoc=dtBrOriCounts.dx[xtix]
+    // diagnosis totals by experiment type already came from the bundle
     const braceoc=dtBrOriCounts.race[xtix]
     const bsexoc=dtBrOriCounts.sex[xtix]
     const bageoc=dtBrOriCounts.age[xtix]
@@ -837,6 +819,8 @@ export function loadData(allData) {
            // use to populate btBrOriCounts.(dx,sex,race,age) for the current datatype
     let brCount=0
     xtdata.forEach( (sd, si)=> { // [ bridx, sample_id, dsidx, regidx, protoidx ]
+      // legacy bundles used slot zero for unrecorded RNA protocols
+      if (ix===0 && sd[4]===0) sd[4]=4
       const [bridx, sid, dsi, rg, p]=sd;
       s2b[sid]=bridx; //should be a single brain, duh
       let smpregs=b2sr[bridx];
@@ -861,7 +845,6 @@ export function loadData(allData) {
         if (!brXTCounted[bridx]) { //counts for this exp type
           brCount++
           brXTCounted[bridx]=1;
-          bdxoc[dxi]++;
           braceoc[raidx]++;
           bsexoc[sidx]++;
           bageoc[ax]++;
@@ -977,10 +960,8 @@ export function getFilterCond(fid) {
 //should be called by onApply() of FltMList, set filters are already applied
 //
   export function applyFilterSet(fid) {
-  if (fid==='reg') {
-    console.log("WARNING: brXtX filter cleared, did you mean that? *************")
-    dtFilters.brXtX.clear() //CHECKME ??
-  }
+  if (fid==='reg') dtFilters.brXtX.clear()
+  if (fid==='dset') dtFilters.subset.clear()
   updateCounts()
 }
 
@@ -1081,9 +1062,8 @@ export function switchAgeRangeToBin() {
   //only basic single interval conversion
   if (amin<=-0.76 && amax==0) { //
       dtFilters.age.add(1)
-  } else if (amin==65 && amax>110) {
-    const bin=dtaNames.age.length()-1
-    dtFilters.age.add()
+  } else if (amin===AGE_LAST_RANGE && amax===120) {
+    dtFilters.age.add(numBins)
   } else {
     for (let i=1;i<numBins-1;i++) {
        if (amin==Math.trunc(abins[i][0]) &&
@@ -1194,11 +1174,11 @@ const fltbit_Geno  = 1<<9;
 export function changeXType( newXType=0, forceUpdate=false ) {
 
   rGlobs.selXType=newXType;
-  // if newXType==0 clear proto, dset filters
-  if (newXType==0 && rGlobs.prevSelXType!=0)  {
-         dtFilters.proto.clear()
-         dtFilters.dset.clear()
-         dtFilters.reg.clear()
+  // region and experimental filters belong to their own selection view
+  if (newXType!==rGlobs.prevSelXType) {
+    for (const name of ['proto','dset','subset','reg','brXtX']) dtFilters[name].clear()
+    dtFilters.with_gt=false
+    dtFilters.with_seq=false
   }
 
   if (forceUpdate || newXType!=rGlobs.prevSelXType) updateCounts();
@@ -1301,6 +1281,13 @@ export function updateCounts() {
   //fills all dtn* arrays according to the dtf* filters
   const numDataTypes=dtaDTypes.length;
   const selXType=rGlobs.selXType;
+  subsetCounts.clear()
+  if (selXType===1 && dtFilters.dset.size===1) {
+    for (const row of dtXall[0]) {
+      if (dtFilters.dset.has(row[2]) && row[5]) subsetCounts.set(row[5],0)
+    }
+  }
+  if (![...dtFilters.subset].every(name => subsetCounts.has(name))) dtFilters.subset.clear()
   let selXTypeChanged=false;
   if (selXType!=rGlobs.prevSelXType) {
       selXTypeChanged=true;
@@ -1345,17 +1332,10 @@ export function updateCounts() {
 
 
   //console.log(`--------- [updateCounts] called with brSet filter of size:`, dtFilters.brSet.size)
-  const ageRangeFilter=dtFilters.ageRange.length==2 ? dtFilters.ageRange.slice() : null;
-  if (ageRangeFilter) {
-    if(ageRangeFilter[0]>=0) {
-        //must be integer values, but the upper boundary should be set to NN.99
-        //if (ageRangeFilter[0]==0) ageRangeFilter[0]=0.001
-        ageRangeFilter[1]=Math.trunc(ageRangeFilter[1])+0.99
-    } else { // fetal range
-      if (ageRangeFilter[1]===0) ageRangeFilter[1]=-0.001
-    }
-    //console.log(" updateCounts() age Range filter set to:", ageRangeFilter)
-  }
+  // whole-year upper bounds include fractional ages in the final year
+  const range=dtFilters.ageRange
+  const inAgeRange=age => range.length!==2 || (age>=range[0] &&
+    (range[1]<0 ? age<=range[1] : age < (range[0]<0 && range[1]===0 ? 0 : range[1]+1)))
 
   if (selXType) { //specific data type selected, not Brain Matrix
       XtX=selXType-1;
@@ -1466,7 +1446,7 @@ export function updateCounts() {
     //console.log(`~~~~~~~~~~~~~ updateCounts() -- for xt ${xt}`)
 
     for (let i=0;i<len;++i) { //for each sample data row
-        const [ brix, sid, ds, rg, p ] = sdta[i];
+        const [ brix, sid, ds, rg, p, subset ] = sdta[i];
         //brSet is the custom provided set of brain indexes (e.g. from a BrNum list upload)
         if (haveBrSet && !brSet.has(brix))  //hard skip of samples from this brain not in the user given set!
                   continue;
@@ -1483,7 +1463,7 @@ export function updateCounts() {
         if (dtFilters.with_gt && !gt) continue;
 
         // custom Age Range rejection filter
-        if (ageRangeFilter && (a<ageRangeFilter[0] || a>ageRangeFilter[1])) continue;
+        if (!inAgeRange(a)) continue;
 
         let ax=0;
 
@@ -1507,7 +1487,7 @@ export function updateCounts() {
           if (dtFilters.dset.size && !dtFilters.dset.has(ds))
            filterBits |= fltbit_Dset;
 
-          if (dtFilters.proto.size && dtFilters.proto.size !== dtaNames.proto[xt].length && !dtFilters.proto.has(p))
+          if (dtFilters.proto.size && !dtFilters.proto.has(p))
            filterBits |= fltbit_Proto;
         }
         //let ax=0;
@@ -1517,6 +1497,12 @@ export function updateCounts() {
               else  //else if (a<0) console.log(`for ${sid} age ${a} got ax=${ax}`);
                  if (!dtFilters.age.has(ax))
                     filterBits |= fltbit_Age;
+        }
+
+        // preserve counts for alternative datasets when limiting the current one to a year
+        if (subsetCounts.size && dtFilters.dset.has(ds)) {
+          if (!filterBits && subset) subsetCounts.set(subset,subsetCounts.get(subset)+1)
+          if (dtFilters.subset.size && !dtFilters.subset.has(subset)) continue
         }
 
         //first time seeing this Br?
@@ -1593,7 +1579,7 @@ export function updateCounts() {
         }
 
         // sample passed the filters:
-        dtXsel[xt].push([ brix, sid, ds, rg, p ]);
+        dtXsel[xt].push(sdta[i]);
       }
     //console.log(` ------------ S[${xt}] counts:`, dtXsel[xt].length, dtBrXsel.size,
     //                  dtXCounts.sex[1], dtXCounts.sex[2], dtBrCounts.sex[2])
@@ -1625,7 +1611,7 @@ export function updateCounts() {
        if (dtFilters.with_gt && !gt) return;
        if (haveBrSet && !brSet.has(brix))  //!!! absolute skip, not on the list
                       return; //exit this arrow function iteration (i.e. like continue)
-       if (ageRangeFilter && (a<ageRangeFilter[0] || a>ageRangeFilter[1])) return;
+       if (!inAgeRange(a)) return;
        let ax=0;
        let filterBits=0;
 
@@ -1687,11 +1673,11 @@ export function getRegionCounts() {
    if (dtFilters.reg.size) {
     dtFilters.reg.forEach( ri => {
        const rc=dtCounts.reg[xt][ri];
-       if (rc>0) regdata.push( [dtaNames.reg[ri], rc])
+       if (ri>0 && rc>0) regdata.push( [dtaNames.reg[ri], rc])
     })
    } else { //no region filter, show all non-zero
       dtCounts.reg[xt].forEach((rc, ri) => {
-        if (rc>0) regdata.push( [dtaNames.reg[ri], rc])
+        if (ri>0 && rc>0) regdata.push( [dtaNames.reg[ri], rc])
       })
    }
    return regdata
@@ -1716,7 +1702,7 @@ export function getBrSelData(showSmpCounts, brSet) {
   rows.push(hdr)
   brSet.forEach( brix => {
      const [brint, guid, dxix, raix, six, age, pmi, mi, ...rest]=dtaBrains[brix]
-     const row=[`Br${brint}`, dtaNames.dx[dxix],  dtaNames.race[raix],
+     const row=[formatBrNum(brint), dtaNames.dx[dxix],  dtaNames.race[raix],
                               dtaNames.sex[six], age, pmi, dtaNames.mod[mi]]
 
      if (extraCols)
@@ -2069,41 +2055,11 @@ export async function getRStagedJSON(relpath, callbackFn, ...args) {
 //side merge of 2-column tables in colarrs,
 // under dest array which already has the header (1-row)
 export function arraySMerge(dest, colarrs) {
-   //check consistency
-   if (dest.length!==1) { console.log("Error: no header in dest!");return }
-   let numcols=0;
-   const hdr=[];
-   colarrs.forEach( (tbl) => {
-    hdr.push( ... dest[0].slice(numcols, numcols+tbl[0].length))
-    numcols+=tbl[0].length
-    hdr.push('') //insert a spacer column
-  } )
-   if (dest[0].length!==numcols)
-     { console.log("Error: mismatch columns in header vs colarrs!");return }
-   dest.length=0;
-   dest.push(hdr)
-   //console.log( "dest = ", dest)
-   let numrows=0
-   colarrs.forEach( tbl => { if (numrows<tbl.length) numrows=tbl.length} )
-   //all arrays will be padded with '' to numrows before merging
-   colarrs.forEach( arr=> {
-    const padrn=numrows-arr.length
-    for (let i=0;i<padrn;i++) {
-      arr.push( arr[0].map( ()=>'') )
-    }
-   })
-   //arrays now have the same number of rows
-   const allrows=[]
-   for (let i=0;i<numrows;i++) {
-     const rr=[]
-     colarrs.forEach((carr)=> {
-       rr.push( ... carr[i], [''] )
-     })
-     allrows.push(rr)
-   }
-   dest.push( ... allrows )
+  if (dest.length!==1 || dest[0].length!==2*colarrs.length)
+    throw new Error('Each selection filter needs a label and a selection column.')
+  const rows=Math.max(...colarrs.map(col=>col.length))
+  for (let i=0; i<rows; i++) dest.push(colarrs.flatMap(col=>col[i] || ['','']))
 }
-
 
 export function getSelSampleData(xt=0) { // return { datasets: [], samples: []}
   const data={ }

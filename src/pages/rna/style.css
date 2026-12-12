@@ -181,3 +181,40 @@
     flex-wrap: wrap;
   }
 }
+
+.dataset-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+.dataset-years button {
+  flex: 1 0 auto;
+  padding: .32rem .5rem;
+  background: var(--bd-surface);
+  border: 1px solid var(--bd-line);
+  border-radius: .35rem;
+  color: var(--bd-ink-2);
+}
+.dataset-years button b {
+  margin-left: .25rem;
+  font-size: .9em;
+}
+.dataset-years button:hover, .dataset-years button[aria-pressed="true"] {
+  background: var(--bd-accent-soft);
+  border-color: var(--bd-accent);
+  color: var(--bd-accent-dark);
+}
+.dataset-years button[aria-pressed="true"] {
+  font-weight: 600;
+}
+.sample-caveats, .protocol-note {
+  margin: .5rem 0 0;
+  font-size: .9rem;
+  color: var(--bd-ink-2);
+}
+.sample-caveats {
+  border-left: 3px solid #d49a4a;
+  padding: .4rem .6rem;
+  text-align: left;
+  background: #fff8ed;
+}

@@ -106,11 +106,9 @@ function LoadBrList(props) {
          setBrsUpDlg(true)
   }
 
-  function getBrList(brlist) { //on submit
-     // do something with brlist
-      if (props.onBrList) //setNumBrs(props.onBrList(brlist))
-                   m.numbrs=props.onBrList(brlist)
-      else m.numbrs=brlist.length //setNumBrs(brlist.length)
+  function getBrList(brlist) {
+    m.numbrs=props.onBrList ? props.onBrList(brlist) : brlist.length
+    return m.numbrs
   }
 
   if (typeof props.brloaded!=='undefined' && m.numbrs!=props.brloaded) {
@@ -181,7 +179,7 @@ function RSelSummary( props ) {
   //console.log( "dtBrXsel:", dtBrXsel);
 
   let dsflt=dtFilters.dset; //only used for RNASeq downloading for now
-  let showsel = anyActiveFilters(true); //ignore checkboxes (genotyped/seq), depends also on selXtype
+  const showsel = anyActiveFilters(false);
   //let showsel = true;
   let showDlButton=(selXType && dsflt.size>0); //only set for RNAseq - must have a dataset selected!
   const mixprotos = [];
@@ -198,22 +196,11 @@ function RSelSummary( props ) {
         if (ds[1]>0) selDatasets.push(ds)
      })
   }
-  if (showsel)  {
-    const protoset=getFilterSet('proto')
+  const flagged=showDlButton ? xdata[xt].filter(sample=>sample[6]) : []
+  if (showDlButton) {
     for (let i=1;i<countData.proto.length;i++)
-       if (protoset.has(i) && countData.proto[i]>0) mixprotos.push(dtaNames.proto[xt][i]);
- }
-
-   /*
-   useEffect( () =>  {
-      function jqBuildTable() {
-      }
-     //if (isFirstRender) return;
-     //-- no need to update if the update was due to self
-     //if (fid===fltUpdId) return; //self-inflicted update, don't change the counts?
-     jqBuildTable();  //update counts only
-  }, [fltUpdId, fltFlip] );
-*/
+      if (countData.proto[i]>0) mixprotos.push(dtaNames.proto[xt][i])
+  }
 
   useEffect(() => {
     setupTooltips()
@@ -222,12 +209,6 @@ function RSelSummary( props ) {
        clearTooltips()
     }
   }, [showsel, havebr, login])
-
-  useEffect( ()=> {
-    if (mixprotos.length>1)  {
-      $("#tsWarnProto").toast('show')
-    }
-  })
 
   if (!smpBrTotals || smpBrTotals.length==0) return null;
 
@@ -331,12 +312,8 @@ function RSelSummary( props ) {
   }
 
   function showSampleSelWarn() {
-     return (<div className="mx-auto">
-        <span class="red-info-warn">&#9888; </span>
-        <span class="red-info-text">
-          Apply a selection in every panel.
-        </span>
-     </div>)
+    if (showsel && !numsmp) return <span class="red-info-text">No samples match. Clear a filter to broaden the selection.</span>
+    return <span class="red-info-text">Apply a diagnosis and a dataset to explore or export expression.</span>
   }
 
   function clickSaveBrSum() {
@@ -375,7 +352,7 @@ function RSelSummary( props ) {
                        :  <><b>{XBrs.size}</b> sequenced brains (out of <b>{totalBrCount}</b> total)</>
                       }
         </div> */}
-        { (!showsel) &&
+        { (!showsel && !selXType) &&
            <div class="red-info-text">
               <span style="line-height:200%;">Apply a selection to see subject summaries.</span>
            </div>
@@ -402,9 +379,6 @@ function RSelSummary( props ) {
               </Row>}
         </> }
         {/* Row: border-top:1px solid #ddd; */}
-        { (selXType>0 && mixprotos.length>0) && <ToastBox id="tsWarnProto" title="Warning"
-                text={`Selection has samples with ${mixprotos.length} different RNAseq protocols (${ mixprotos.join(', ')})`} />
-            }
         <Row className="d-flex-row justify-content-center mt-2 pt-1 w-100">
              { (showDlButton && numbr>0) ? <Col className="d-flex flex-column">
              <Col className="w-100 mt-0 pt-0">
@@ -438,6 +412,17 @@ function RSelSummary( props ) {
                </Row>
              </Row>
             </Col>
+            {mixprotos.length>1 && <p class="protocol-note">Protocols in this selection include {mixprotos.join(', ')}.</p>}
+            {flagged.length>0 && <div class="sample-caveats" role="note">
+              <b>Sample notes</b>
+              {flagged.map(row=>row[6].split(',').map(flag=>{
+                const [kind,ref]=flag.split(':')
+                const region=dtaNames.reg[row[3]]
+                return <div key={row[1]+flag}><b>{row[1]}</b> {kind==='duplicate_of'
+                  ? 'may duplicate '+ref+'. Use one sample from the pair.'
+                  : 'is recorded as '+region+'. The region is uncertain and may be '+ref+'.'}</div>
+              }))}
+            </div>}
             { props.selsheet ?
               <Row className="d-flex flex-nowrap justify-content-center mt-3">
                  <Col className="col-auto mr-3">

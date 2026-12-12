@@ -50,6 +50,7 @@ die("Empty genotype mapping: $genomap\n") unless keys %geno_br;
 
 my $srv=shift(@ARGV) || 'localhost';
 dbLogin($srv);
+$dbh->do('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
 ## check the full subject table before creating output, including excluded placeholders
 my $gtrows=dbQuery('select brint, case when genotyped is true then 1 else 0 end from subjects');
@@ -79,8 +80,7 @@ sub warnmsg {
 my %hrace;
 my @races     = ('AA','AS', 'CAUC', 'HISP', 'Native American', 'Multi-Racial', 'Other');
 @hrace{@races} = (  1,   2,      3,     4,        5,                  6,            7);
-my $rmod = dbQuery(q{select distinct case when mod SIMILAR TO '(n|N)ot? %' or mod is NULL
-    then 'n/a' else mod end from subjects});
+my $rmod = dbQuery(q{select distinct coalesce(mod, 'n/a') from subjects order by 1});
 my @mods= map { $$_[0] } @$rmod;
 my %hmod;
 foreach my $v (0 .. $#mods) { $hmod{$mods[$v]} = $v+1 };
@@ -111,7 +111,7 @@ my %br; # brint => [ ord#, dx, race, sex, age, pmi, mod ]
 #print STDERR join("\t", @xdts)."\n";
 my $wqds="with ds as (select id, case when dtype='dnam' then 'dnam_'||info else dtype::text end as dtype,".
        "name, case when public is true then 1 else 0 end as public,".
-       "COALESCE(refs, '') as refs, dtype as origtype from datasets)\n";
+       "COALESCE(refs, '') as refs, dtype as origtype from datasets where active)\n";
 
 ## datasets whose derived dtype cannot be determined (e.g. dnam without info) would be silently
 ## left out of every query below, so report them explicitly
@@ -123,12 +123,17 @@ my $rd=dbQuery("$wqds select distinct dtype, origtype from ds where dtype is not
 my @xdts=map { $$_[0] } @$rd; # list of dataset types in order they are parsed from the last column of the datasets file
 die("Error: no dataset types found in the datasets table!\n") unless @xdts;
 
-## create temporary view for the two dnam types
-my @dnamt=grep(/^dnam/i, @xdts);
-foreach my $vm (@dnamt) {
-  my ($atype)=($vm=~m/([^_]+)$/);
-  dbRun(qq/create temporary view exp_$vm as
-            select * from exp_dnam where atype='$atype'::dnam_type/);
+## every displayed total uses the same eligible experiments as its sample list
+foreach my $dt (@xdts) {
+  die("Unsupported data type: $dt\n") unless $dt =~ /^(rnaseq|dnam_450k|dnam_WGBS|wgs)$/;
+  my ($type, $atype)=split /_/, $dt;
+  my $assay=$atype ? "and x.atype='$atype'::dnam_type" : '';
+  dbRun(qq{create temporary view portal_$dt as
+           $wqds select x.*, p.brint, p.dx_id, coalesce(s.r_id,0) as region_id
+           from exp_$type x join ds on ds.id=x.dataset_id and ds.dtype='$dt'
+           join samples s on s.id=x.s_id join subjects p on p.id=s.subj_id
+           where x.dropped is not true and p.dropped is not true
+             and p.race is not null and p.sex is not null $assay});
 }
 
 ###### ---- datasets json output is 2 objects:
@@ -159,8 +164,8 @@ foreach my $dt (@xdts) {
   ## qry field order: 0:name, 1:public, 2:id, 3:count
   my $q=qq/$wqds SELECT ds.name, ds.public,
        ds.id, COUNT(*) as num, refs
-      FROM exp_$dt x, ds
-      WHERE x.dataset_id = ds.id AND x.dropped is not TRUE and dtype='$dt'
+      FROM portal_$dt x, ds
+      WHERE x.dataset_id = ds.id AND dtype='$dt'
        GROUP BY 1,2,3,5 ORDER BY 3/;
   my ($sth, $r)=dbExec($q);
   while (my $rd=dbFetch($sth)) { #@$rd = ds_dbid, ds_name, public(0/1), count
@@ -188,14 +193,14 @@ print "],\n"; # close datasets
 ## build @reg array :  $reg[dbId] =  [ ord#, name, fullname, dbId, count_dt1, count_dt2, ..]
 my @rord; #push dbid for region (r_id) in order they were listed (by regions.ord)
 foreach my $dt (@xdts) {
-    #my $dt=$dsdt;
-    #$dt='dnam' if $dt=~m/^dnam/i;
+    ## zero is a display-only category for samples without a recorded region
     my $q=qq/
-    SELECT r.name, INITCAP(COALESCE(r.fullname, r.name)) as fullname,
-       r.id, COUNT(r_id) as rnum FROM exp_$dt x
-     JOIN  samples s ON x.s_id=s.id AND x.dropped is not true
-     RIGHT OUTER JOIN regions r ON s.r_id=r.id
-     GROUP BY 3 ORDER BY r.ord/;
+    WITH labels AS (
+      SELECT id, name, INITCAP(COALESCE(fullname, name)) AS fullname, ord FROM regions
+      UNION ALL SELECT 0, 'Unrecorded', 'Region not recorded', NULL)
+    SELECT r.name, r.fullname, r.id, COUNT(x.id) as rnum
+    FROM labels r LEFT JOIN portal_$dt x ON x.region_id=r.id
+    GROUP BY r.id,r.name,r.fullname,r.ord ORDER BY r.ord, r.id/;
     my ($sth, $r)=dbExec($q);
     while (my $rd=dbFetch($sth)) { #@$rd = r_dbid, r_name, r_fullname, count
         my @r=@$rd;
@@ -238,16 +243,9 @@ my $nregs=$i;
 ## NOTE: dropped subjects are not counted!
 my @dxord; #push dbid for dx (dx_id) in order they were listed (by dx.ord)
 foreach my $dt (@xdts) {
-    #my $dt=$dsdt;
-    #$dt='dnam' if $dt=~m/^dnam/i;
-    my $q=qq/with bd as (select distinct brint, dx_id
-    from exp_$dt x, samples s, subjects p, dx d
-      where x.dropped is not true and p.dropped is not true
-       and x.s_id = s.id and p.id=s.subj_id and d.id=p.dx_id)
-   SELECT dx, coalesce(name, dx), dx.id, count(dx_id) from bd b
-    right outer join dx on dx.id=b.dx_id
-    group by 3,2,1 order by dx.ord
-/;
+    my $q=qq/SELECT dx, coalesce(name, dx), dx.id, count(distinct x.brint)
+    FROM dx LEFT JOIN portal_$dt x ON dx.id=x.dx_id
+    GROUP BY dx.id ORDER BY dx.ord, dx.id/;
     my ($sth, $r)=dbExec($q);
     while (my $rd=dbFetch($sth)) { #@$rd = dbid, dx, name, count
         my @r=@$rd;
@@ -296,18 +294,10 @@ foreach my $sk (@$rskip) {
   $note.=", xdata=$xdata" if defined($xdata) && length($xdata);
   warnmsg('subj_nodemo', "subject $brnum has no race/sex ($note); excluded from brains");
 }
-my ($sth, $r)=dbExec(q{with rbrs as (SELECT distinct brint from exp_rnaseq x, samples s, subjects p
-       where x.dropped is not true and x.s_id = s.id and p.id=s.subj_id),
-    dbrs as (SELECT distinct brint from exp_dnam x, samples s, subjects p
-       where x.dropped is not true and x.s_id = s.id and p.id=s.subj_id),
-    wbrs as (SELECT distinct brint from exp_wgs x, samples s, subjects p
-       where x.dropped is not true and x.s_id = s.id and p.id=s.subj_id),
-    xs as (select coalesce(r.brint, case when d.brint is null then w.brint else d.brint end) as brint
-    from rbrs r
-      full join dbrs d on d.brint=r.brint
-      full join wbrs w on w.brint=r.brint)
- select brint, coalesce(nda_guid, '') as guid, dx_id, race, sex, TRUNC(age::NUMERIC, 2) as age, coalesce(pmi,0) as pmi,
-  case when mod SIMILAR TO '(n|N)ot? %' or mod is NULL  then 'n/a' else mod end as mod,
+my $seq=join(' UNION ',map { "SELECT brint FROM portal_$_" } @xdts);
+my ($sth, $r)=dbExec(qq{with xs as ($seq)
+ select brint, coalesce(nda_guid, '') as guid, dx_id, race, sex, age, pmi,
+  coalesce(mod,'n/a') as mod,
   case when exists(select from xs where s.brint=xs.brint) then 1 else 0 end as has_seq,
   case when genotyped is true then 1 else 0 end as genotyped,
   case when dropped is true then 1 else 0 end as dropped from subjects s
@@ -361,7 +351,7 @@ my %qf=(
  rnaseq => q/case when protocol='RiboZeroGold' then 3
   when protocol='RiboZeroHMR' then 2
   when protocol='PolyA' then 1
-  else 0 end as proto/
+  else 4 end as proto/
 );
 foreach my $dt (@xdts) {
   $qf{$dt}='1 as proto' unless exists $qf{$dt};
@@ -375,17 +365,17 @@ my @nsamples; # per data type sample counts, for the summary
 ##  no need to print a ord# for samples
 ## NOTE: dropped samples and subjects are DISCARDED
 foreach my $dt (@xdts) {
-   #my $dt=$dsdt;
-   #$dt='dnam' if $dt=~m/^dnam/i;
-   my $q=qq/SELECT brint, sample_id as id, dataset_id as dset, s.r_id as reg,
-   $qf{$dt}
-   FROM  exp_$dt x, samples s, subjects p  WHERE s_id=s.id
-   AND s.subj_id=p.id AND x.dropped is not true AND p.dropped is not true/;
+   my $rna=($dt eq 'rnaseq');
+   my $extra=$rna ? ', b.name, f.sample_flags' : '';
+   my $joins=$rna ? 'left join dataset_subsets b on b.id=x.subset_id
+                     left join open_sample_flags f on f.s_id=x.s_id' : '';
+   my $q=qq{SELECT x.brint, x.sample_id, x.dataset_id, x.region_id, $qf{$dt} $extra
+            FROM portal_$dt x $joins ORDER BY x.dataset_id, x.id};
    my $i=0;
    print ($idt ? ", [" : " [");
    my ($sth, $r)=dbExec($q);
    while (my $rd=dbFetch($sth)) { #@$rd = brint, sample_id, dataset_id, region_id, proto
-     my ($brint, $sid, $dsid, $rid, $proto)=@$rd;
+     my ($brint, $sid, $dsid, $rid, $proto, $subset, $flags)=@$rd;
      my $brord=$br{$brint};
      unless ($brord) { # subject excluded above (no demographics or unmapped category)
        warnmsg('smp_nosubj', "$dt sample $sid belongs to excluded subject Br$brint; skipped");
@@ -395,15 +385,13 @@ foreach my $dt (@xdts) {
      ## the same exp_ tables, so a miss means the database is inconsistent
      my $dsd=$ds[$dsid];
      die("Error: $dt sample $sid has dataset_id $dsid with no '$dt' dataset entry!\n") unless $dsd && $$dsd[0];
-     unless (defined($rid)) {
-       warnmsg('smp_noreg', "$dt sample $sid (Br$brint) has no region (samples.r_id is NULL); skipped");
-       next;
-     }
      my $rgd=$reg[$rid];
      die("Error: $dt sample $sid has region id $rid with no regions entry!\n") unless $rgd && $$rgd[0];
      print ($i ? ",\n" : "\n");
      $i++;
-     print '  ',jsonarr([$brord, $sid, $$dsd[0], $$rgd[0], $proto], '01000');
+     my @sample=($brord, $sid, $$dsd[0], $$rgd[0], $proto);
+     push(@sample,$subset,$flags) if $rna;
+     print '  ',jsonarr(\@sample, $rna ? '0100011' : '01000');
    }
    push(@nsamples, "$dt=$i");
    print ($idt==$#xdts ? "\n ]\n" : "\n ]");
@@ -430,6 +418,29 @@ if ($outfile) {
  }
  die("Error: datasets/sdata arrays do not match the number of data types ($tmpfile kept)\n")
    unless @{$$j{datasets}}==@xdts && @{$$j{sdata}}==@xdts;
+ ## verify published totals by recounting the generated sample arrays
+ for my $t (0 .. $#xdts) {
+   my (%dsets, %regions, %donors);
+   for my $row (@{$j->{sdata}[$t]}) {
+     my ($br,$sid,$ds,$reg,$proto)=@$row;
+     my $subject=$j->{brains}[$br-1];
+     die("Invalid sample references for $sid\n") unless $subject && $subject->[0]==$br
+       && !$subject->[11] && $subject->[9] && $j->{datasets}[$t][$ds-1][0]==$ds
+       && $j->{reg}[$reg-1][0]==$reg && $proto>=1 && $proto<=($t ? 1 : 4);
+     ++$dsets{$ds};
+     ++$regions{$reg};
+     $donors{$subject->[3]}{$br}=1;
+   }
+   for my $ds (@{$j->{datasets}[$t]}) {
+     die("Dataset count mismatch for $ds->[1]\n") unless $ds->[4]==($dsets{$ds->[0]} || 0);
+   }
+   for my $reg (@{$j->{reg}}) {
+     die("Region count mismatch for $reg->[1]\n") unless $reg->[4+$t]==($regions{$reg->[0]} || 0);
+   }
+   for my $dx (@{$j->{dx}}) {
+     die("Diagnosis count mismatch for $dx->[1]\n") unless $dx->[4+$t]==keys %{$donors{$dx->[0]} || {}};
+   }
+ }
  rename($tmpfile, $outfile) || die("Error renaming $tmpfile to $outfile: $!\n");
 }
 
@@ -441,6 +452,7 @@ if (%warned) {
 }
 print STDERR "  output: $outfile\n" if $outfile;
 
+$dbh->rollback();
 $dbh->disconnect();
 
 #************ Subroutines **************
@@ -456,8 +468,8 @@ sub jsonarr {
   my $r='[';
   for (0 .. $#d) {
      my $v=$d[$_];
-     $v='' unless defined($v);
-     if ($s[$_]) { $r.=jsonstr($v) }
+     if (!defined($v) && !$s[$_]) { $r.='null' }
+     elsif ($s[$_]) { $r.=jsonstr($v) }
      else {
        ## unquoted values must be valid JSON numbers
        die("Error: non-numeric value '$v' in unquoted JSON slot $_ of ( ".join(', ', map { defined($_) ? $_ : 'NULL' } @d)." )\n")

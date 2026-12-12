@@ -1,8 +1,7 @@
-/* eslint-disable react/no-danger */
 /* eslint-disable no-lonely-if */
 import $ from 'jquery';
 import { h } from 'preact';
-import { useEffect, useState, useRef, useReducer } from "preact/hooks";
+import { useEffect, useState, useRef } from "preact/hooks";
 import '../../comp/ui.css';
 import './style.css';
 
@@ -10,7 +9,7 @@ import {
   useFltCtxUpdate, useRData, getFilterData, getFilterSet, applyFilterSet,
   clearFilters, getDatasetCitation, getDatasetName,  getDatasetDegFile, getEqtlUrls,
   rGlobs, applyBrList, clearBrListFilter, getBrListFilter, anyActiveFilters, getFilterAgeRange,
-  getFilterNames, saveStaticDataFile, arraySMerge, useLoginCtx} from '../../comp/RDataCtx'
+  getFilterNames, saveStaticDataFile, arraySMerge, useLoginCtx, subsetCounts, dtXsel} from '../../comp/RDataCtx'
 
 import { FltMList } from '../../comp/FltMList'
 import { Button } from 'reactstrap'
@@ -20,74 +19,68 @@ import AgeDualPanel from '../../comp/AgeDualPanel'
 import { clearTooltips, setupTooltips } from '../../comp/ui';
 
 
-function DSetInfo ( { dix } ) {
-  const [login] = useLoginCtx();
-  function prepRefHtml(ref) {
-    // ref=ref.replace(/\|/g, "<br>")
-    let rl = ref.trim().split(/\|/)
-    // 0 - authors | 1 - title | 2-journal | 3,4 = url:check prefixes
-    if (rl[2]) if (rl[2].length < 3) rl[2] = ""; else rl[2] = `<i>${rl[2]}</i>`;
-    for (let i = 3; i < rl.length; i++) {
-      let u = rl[i].split(/:/);
-      if (u && u.length > 1) {
-        u[0] = u[0].toLowerCase()
-        switch (u[0]) {
-          case 'doi': u[1] = `<a href="https://doi.org/${u[1]}" target="_blank">DOI</a>`;
-            rl[2] += `&nbsp;&nbsp;&nbsp;&nbsp;${u[1]}`;
-            break;
-          case 'pmid': u[1] = `<a href="https://pubmed.ncbi.nlm.nih.gov/${u[1]}" target="_blank">PMID</a>`;
-            rl[2] += `&nbsp;&nbsp;&nbsp;&nbsp;${u[1]}`;
-            break;
-          case 'https': u[1] = `<a href="https:${u[1]}" target="_blank">url</a>`;
-            rl[2] += `&nbsp;&nbsp;&nbsp;&nbsp;${u[1]}`;
-            break;
-        }
-      }
-    }
-    return `<b>${rl[1]}</b><br/>${rl[0]},&nbsp;${rl[2]}`
-  }
+function Citation({reference}) {
+  const [authors,title,journal,...links]=reference.split('|')
+  return <div>
+    <b>{title}</b><br />{authors}, <i>{journal}</i>
+    {links.map(link=>{
+      const [type,...parts]=link.split(':')
+      const prefix={doi:'https://doi.org/',pmid:'https://pubmed.ncbi.nlm.nih.gov/',https:'https:'}[type.toLowerCase()]
+      if (!prefix || !parts.length) return null
+      return <a key={link} class="ml-2" href={prefix+parts.join(':')} target="_blank" rel="noreferrer">
+        {type==='https' ? 'Article' : type.toUpperCase()}
+      </a>
+    })}
+  </div>
+}
 
-  const degfile=dix>0 ? getDatasetDegFile(dix) : '';
-  let degdl=(degfile.length>0) ? `degradation/${degfile}` : '';
-  const ref = dix>0 ? getDatasetCitation(0, dix) : '';
-  const refhtml = ref ? prepRefHtml(ref) : ''
-  const dsname=getDatasetName(0, dix)
-  const [ueqtl, ude, udev]=getEqtlUrls(dix)
-  //let degbtn=''
-  const showInfo=(dix && (ref.length>0 || degdl.length>0))
-  //dt.html(`${refhtml}${degbtn}`);
-  //dt.show()
-  //console.log(" ~~~~ rendering DSetInfo with dix =", dix,  showInfo)
-  if (!showInfo) return null
+function DSetInfo({dix}) {
+  const [login]=useLoginCtx()
+  if (!dix) return null
+  const degfile=getDatasetDegFile(dix)
+  const ref=getDatasetCitation(0,dix)
+  const [ueqtl,ude,udev]=getEqtlUrls(dix)
+  if (!ref && !degfile && !ueqtl && !ude && !udev) return null
   return (
     <div class="dataset-info">
-      <div>
-        <span class="dsetname">{dsname}</span>
-        <span dangerouslySetInnerHTML={{__html: refhtml}} />
-      </div>
-      {(ueqtl || ude || udev || degdl) && <div class="dataset-info-links">
+      <span class="dsetname">{getDatasetName(0,dix)}</span>
+      {ref.split('||').filter(Boolean).map(reference=><Citation key={reference} reference={reference} />)}
+      {(ueqtl || ude || udev || degfile) && <div class="dataset-info-links">
         {ueqtl && <a href={ueqtl} rel="noreferrer" target="_blank">eQTLs</a>}
         {ude && <a href={ude} rel="noreferrer" target="_blank">Differential expression</a>}
         {udev && <a href={udev} rel="noreferrer" target="_blank">Developmental plots</a>}
-        {degdl && <span title={login ? 'Download degradation matrix for this dataset' : 'Sign in to download degradation data'}>
+        {degfile && <span title={login ? 'Download degradation matrix for this dataset' : 'Sign in to download degradation data'}>
           <Button id="degdlBtn" disabled={!login} className="btn-sm app-btn"
-            onClick={() => saveStaticDataFile(degdl)}>Degradation data</Button>
+            onClick={() => saveStaticDataFile('degradation/'+degfile)}>Degradation data</Button>
         </span>}
       </div>}
     </div>
   )
+}
 
-
+function YearFilter({onSelect}) {
+  if (subsetCounts.size < 2) return null
+  const filter=getFilterSet('subset')
+  const rows=[...subsetCounts].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}))
+  const total=rows.reduce((n,[,count])=>n+count,0)
+  return <div class="dataset-years" role="group" aria-label="Dataset year">
+    {[['',total],...rows].map(([key,count])=>
+      <button type="button" key={key} aria-pressed={key ? filter.has(key) : !filter.size}
+        onClick={()=>onSelect(key)}>
+        {key ? key.replace(/^.*[-_]year(\d+)$/i,'Year $1') : 'All years'} <b>{count}</b>
+      </button>)}
+  </div>
 }
 
 const RnaSelect = ({ style }) => {
   const [, , , dataLoaded] = useRData()
   const notifyUpdate = useFltCtxUpdate();
 
-  const [, forceUpdate] = useReducer((x) => x + 1, 0);
   const [clearCounter, setClearCounter] = useState(0)
 
-  const [dsetInfo, setDsetInfo] = useState(0) //selected dset index (1-based, set to 0 if none OR multi selected)
+  const [dsetInfo, setDsetInfo]=useState(null)
+  const datasets=getFilterSet('dset')
+  const activeDataset=datasets.size===1 ? [...datasets][0] : 0
 
   const refData=useRef( {
     ageRange:false, //default: age bins
@@ -96,11 +89,6 @@ const RnaSelect = ({ style }) => {
 
   })
   const m=refData.current
-
-  //const [ updating, setUpdating ] = useState(false) // when dataset selection/switching is instant, disable clicking while updating
-
-
-  //const [brloaded, setBrLoaded] = useState(0)
 
   useEffect(() => {
 
@@ -112,57 +100,26 @@ const RnaSelect = ({ style }) => {
     }
   }, [])
 
-  /*
-  useEffect(() => {
-    clearDsetInfo() //every re-render should clear that
-    //$('.tooltip').hide();
-  })*/
-
   if (!dataLoaded) return <h3>Loading..</h3>
 
-  /*function clearDsetInfo() {
-    const dt = $('#dset-info-content')
-    dt.html(""); dt.hide()
-  }*/
-
   function resetFilters() {
-    //clearDsetInfo()
-    setDsetInfo(0)
+    setDsetInfo(null)
     clearFilters()
     setClearCounter(clearCounter + 1)
     notifyUpdate('clear')
-    //simply triggers refresh, but for some components we want to trigger remount
   }
 
   function onDatasetClick(dix, fid, sel) {
-    //let ref = getDatasetCitation(0, dix)
-    //const dt = $('#dset-info-content')
-    //const nsi=$("#help-msg")
-    if (sel && sel.length > 1) {
-      setDsetInfo(0)
-      //dt.html("");
-      //dt.hide()
-      $("#dsMultiWarn").toast('show')
-      return
-    }
-    if (sel.length <= 1) $("#dsMultiWarn").toast('hide');
+    setDsetInfo(sel.length===1 ? Number(sel[0]) : 0)
+    $('#dsMultiWarn').toast(sel.length>1 ? 'show' : 'hide')
+  }
 
-    if (sel.length==1) {
-      //console.log("setting DsetInfo => ", dix, sel, ref)
-      setDsetInfo(dix)
-      /*
-      const refhtml = ref ? prepRefHtml(ref) : ''
-      const dsname=getDatasetName(0, dix)
-      let degbtn=''
-      if (degdl) degbtn=`<span><Button class="btn-sm app-btn app-btn-deg" onClick={onDegClick}> Deg. data </Button></span>`
-      dt.html(`<span class="dsetname"><i>${dsname}</i></span>${refhtml}${degbtn}`);
-      dt.show()
-      */
-    } else {
-      setDsetInfo(0)
-      //dt.html("");
-      //dt.hide()
-    }
+  function chooseYear(value) {
+    const filter=getFilterSet('subset')
+    filter.clear()
+    if (value) filter.add(value)
+    applyFilterSet('subset')
+    notifyUpdate('subset')
   }
 
   const dta={ sex : getFilterData('sex'),
@@ -177,15 +134,15 @@ const RnaSelect = ({ style }) => {
   const showsel = anyActiveFilters(true); //ignore checkboxes (genotyped/seq)
 
   function applyFilter(oset, fid) {
-    //clearDsetInfo()
-    const autosel=(fid=='dset' && Object.keys(oset).length<=2)
+    const autosel=fid==='dset'
+    if (autosel) setDsetInfo(null)
+    else m.lastAutosel[fid]=0
     // before updating the counts, clear previous autoselection
     if (autosel) {
       ['reg', 'proto', 'race', 'sex'].forEach( f=>{
         const fset=getFilterSet(f)
         if (fset.size==1 && fset.has(m.lastAutosel[f])) {
           fset.clear()
-          console.log(" ... clearing auto selection for", f)
           m.lastAutosel[f]=0
           m.updList[f]++;
         }
@@ -230,30 +187,24 @@ const RnaSelect = ({ style }) => {
       return 0
     }
     const n = applyBrList(brlist)
+    if (!n) return 0
+    setDsetInfo(null)
     //since the above is clearing the filters:
     setClearCounter(clearCounter + 1)
     notifyUpdate('brlist')
     return n
   }
 
-  // prep selection sheet as per R.'s instructions
-  // Note: none-selected means ALL selected
-  // (for my sanity, only Dataset and Dx filters are REQUIRED to have a selection)
-  let selectionSheet = null
-  const sscols=[] //array of 2-column tables that will be joined later
-  let allSet=true; //actually just Dx and Dataset are enough..
+  // diagnosis and dataset are required. empty optional filters mean all
+  let selectionSheet=null
+  const sscols=[]
+  let allSet=true
   rGlobs.validSelection=false;
-  ['dx', 'sex', 'age', 'race', 'reg', 'dset', 'proto'].forEach( (fid)=>{
+  ['dx', 'sex', 'age', 'race', 'reg', 'dset', 'proto'].forEach(fid=>{
       if (!allSet) return
-      if (fid==='age' && m.ageRange) {
-              const range=getFilterAgeRange()
-              if (range.length==2) {
-                sscols.push[ [[`${range[0]}..${range[1]}`],[1]] ]
-              } else {
-                //allSet=false;
-                sscols.push[ [['-1..120'],[1]] ]
-              }
-              return
+      if (fid==='age' && getFilterAgeRange().length===2) {
+        sscols.push([[getFilterAgeRange().join('..'),1]])
+        return
       }
       //regular sets
       const fset=getFilterSet(fid)
@@ -279,18 +230,24 @@ const RnaSelect = ({ style }) => {
       sscols.push(selarr)
    })
 
-   if (allSet) {
-     rGlobs.validSelection=true;
-     // console.log(" validSelection TRUE")
-     selectionSheet=[ [ 'Diagnosis', 'Diagnosis_selected', 'Sex', 'Sex_selected',
-     'Age', 'Age_selected', 'Ancestry', 'Ancestry_selected', 'Brain_Region', 'Brain_Region_selected',
-      'Datasets', 'Datasets_selected', 'Protocols', 'Protocols_selected' ] ];
+   if (allSet && dtXsel[0]?.length) {
+     rGlobs.validSelection=true
+     const header=['Diagnosis','Diagnosis_selected','Sex','Sex_selected','Age','Age_selected',
+       'Ancestry','Ancestry_selected','Brain_Region','Brain_Region_selected',
+       'Datasets','Datasets_selected','Protocols','Protocols_selected']
+     const subsets=getFilterSet('subset')
+     if (subsetCounts.size>1) {
+       header.push('DatasetSubset','Subset_selected')
+       sscols.push([...subsetCounts.keys()].sort().map(name=>[name, Number(!subsets.size || subsets.has(name))]))
+     }
+     const flagged=dtXsel[0].filter(row=>row[6]).map(row=>[row[1],row[6]])
+     if (flagged.length) {
+       header.push('SAMPLE_ID','sample_flags')
+       sscols.push(flagged)
+     }
+     selectionSheet=[header]
      arraySMerge(selectionSheet, sscols)
-     //console.log(" selectionSheet :", selectionSheet)
-     //TODO: in DlgDownload -> add genes if any save csv
-   } else selectionSheet=null
-
-   //TODO: in RelSummary check props.selsheet to display Export/Explore buttons
+   }
 
   return (
     <div class="selection-grid rna-select">
@@ -305,15 +262,16 @@ const RnaSelect = ({ style }) => {
         <FltMList key={`sx${clearCounter}_${m.updList.sex}`} id="sex" type="htoggle" width="100%"
           data={dta.sex} filter={getFilterSet} onApply={applyFilter} updateFilter />
         <AgeDualPanel key={`age${clearCounter}_${m.updList.age}`} width="100%" onAgeSelection={onAgeSelection} />
-        <FltMList key={`race${clearCounter}_${m.updList.race}`} id="race" width="100%" height="5.5rem"
+        <FltMList key={`race${clearCounter}_${m.updList.race}`} id="race" width="100%" height="7.4rem"
           data={dta.race} filter={getFilterSet} onApply={applyFilter} updateFilter />
       </section>
 
       <section class="rna-dataset-filters" aria-label="RNA-seq sample filters">
-        <FltMList key={`ds${clearCounter}_${m.updList.dset}`} id="dset" height="11em" width="100%"
+        <FltMList key={`ds${clearCounter}_${m.updList.dset}`} id="dset" height="16.4rem" width="100%"
           type="faketoggle" nocollapse class="fl-inset"
           data={dta.dset} filter={getFilterSet} onApply={applyFilter} updateFilter onClickItem={onDatasetClick} />
-        <DSetInfo dix={dsetInfo} />
+        {(dsetInfo===null || dsetInfo===activeDataset) && <YearFilter onSelect={chooseYear} />}
+        <DSetInfo dix={dsetInfo ?? activeDataset} />
         <div class="rna-sample-filters">
           <FltMList key={`reg${clearCounter}_${m.updList.reg}`} id="reg" width="100%" height="18rem"
             data={dta.reg} filter={getFilterSet} onApply={applyFilter} updateFilter />
