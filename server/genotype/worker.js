@@ -132,15 +132,17 @@ async function extract(job,cfg,dir,query) {
       manifest.products[product]=await collectAddon(cfg,product,spec,release.roster,eligible,work,payload,run)
     }
     for (const report of Object.values(manifest.products)) Object.assign(report.omitted,omitted)
-    if (JSON.stringify(await donorInventory(query,spec.brnums)) !== JSON.stringify(inventory))
-      throw new Error('Donor inventory changed during extraction')
-    if (await sum(mapping) !== release.mapping || await sum(releaseFile) !== job.spec.release)
-      throw new Error('Release inputs changed during extraction')
     await fs.writeFile(path.join(payload,'manifest.json'),JSON.stringify(manifest,null,2))
     const archive=path.join(work,'download.tar')
     if (await usage(payload)>cfg.maxArchiveBytes) throw new Error('Archive exceeds configured limit')
     await run('tar',['-cf',archive,'-C',payload,'.'])
     if ((await fs.stat(archive)).size > cfg.maxArchiveBytes) throw new Error('Archive exceeds configured limit')
+    // archive creation can be long, so recheck inputs and access before publishing
+    if (JSON.stringify(await donorInventory(query,spec.brnums)) !== JSON.stringify(inventory))
+      throw new Error('Donor inventory changed during extraction')
+    if (await sum(mapping) !== release.mapping || await sum(releaseFile) !== job.spec.release)
+      throw new Error('Release inputs changed during extraction')
+    if (!await permitted(query,job.login)) throw new Error('Permission revoked')
     await fs.rename(archive,path.join(dir,'download.tar'))
   } finally {
     await fs.rm(work,{recursive:true,force:true})

@@ -17,6 +17,8 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
   const attempt=useRef(null)
   const imputed=products.some(p=>['vcf','bcf','pgen'].includes(p))
   const donors=isOpen ? getDonors() : []
+  const maxDonors=options?.maxDonors
+  const exceedsLimit=donors.length > maxDonors
 
   useEffect(()=>{
     if (!isOpen) return
@@ -36,7 +38,7 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
   },[isOpen,submit])
 
   async function request() {
-    if (busy || !options || !products.length || job) return false
+    if (busy || !options || !products.length || !donors.length || exceedsLimit || job) return false
     const spec={brnums:donors.slice().sort(), products:products.slice().sort()}
     if (imputed) Object.assign(spec,{mafPopulation:population, mafMin:Number(percent)/100,
       combinedR2Min:Number(r2), allowGuarded:guard})
@@ -56,13 +58,14 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
 
   return <DlgModal isOpen={isOpen} toggle={()=>{if (!busy) toggle()}} title="Request genotype data"
     button={job ? null : 'Request'} buttonClose={job ? 'Close' : 'Cancel'}
-    buttonEnable={()=>Boolean(options && products.length && !busy)} onSubmit={request}>
+    buttonEnable={()=>Boolean(options && products.length && donors.length && !exceedsLimit && !busy)} onSubmit={request}>
     {job ? <p role="status">Request accepted. <a href={'#/genotype/'+job}>View job {job}</a>.
       A download link will be emailed to {email}.</p> :
       <fieldset disabled={busy}>
         <legend>{donors.length} selected donors</legend>
         <p>Available donors will be included. The download lists omissions and their reasons.</p>
         {options?.scope && <p role="status">{options.scope}</p>}
+        {exceedsLimit && <p role="alert">This selection exceeds the genotype request limit of {maxDonors} {maxDonors === 1 ? 'donor' : 'donors'}.</p>}
         {!options && !error && <p role="status">Checking genotype access...</p>}
         {choices.filter(([value])=>options?.products.includes(value)).map(([value,label])=><label className="d-block" key={value}>
           <input type="checkbox" checked={products.includes(value)} onChange={e=>setProducts(

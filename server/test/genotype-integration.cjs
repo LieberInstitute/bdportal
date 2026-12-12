@@ -19,18 +19,21 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await db.connect()
   t.after(()=>db.end())
   assert.equal((await db.query('show data_directory')).rows[0].data_directory,path.join(root,'pg'))
-  await db.query('create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text)')
+  const accountSchema='create table useracc(login varchar(64) primary key); create table userlog(login text,activity text,dtype text,reqtext text)'
+  const genotypeSchema=await fs.readFile(path.join(__dirname,'../genotype/schema.sql'),'utf8')
+  await db.query(accountSchema)
   await db.query("insert into useracc(login) values ('tester')")
-  await db.query(await fs.readFile(path.join(__dirname,'../genotype/schema.sql'),'utf8'))
+  await db.query(genotypeSchema)
   await db.query("insert into useracc(login) values ('other')")
   assert.deepEqual((await db.query('select level from useracc order by login')).rows,[{level:1},{level:1}])
   await assert.rejects(db.query("update useracc set level=3 where login='tester'"), {code:'23514'})
-  await db.query(`create table subjects(brint int,genotype_id text);
+  const inventoryFixture=`create table subjects(brint int,genotype_id text);
     create table gt_info(geno_id text,brint int,preferred bool,gt_check bool,batch text,
                          call_rate float,arr_type text,arr_ver text);
     insert into subjects values (763,'chip0'),(1000,'chip1');
     insert into gt_info values ('chip0',763,true,true,'A',.987,'test','1'),
-                               ('chip1',1000,true,null,'A',.994,'test','1')`)
+                               ('chip1',1000,true,null,'A',.994,'test','1')`
+  await db.query(inventoryFixture)
   const config={release:path.join(root,'release'),genobase:root,retentionHours:72,
     spool:path.join(root,'private'),pipeline:process.env.GT_PIPELINE,python:process.env.RELEASE_PYTHON,
     products:['vcf','bcf','pgen','typed','idat'],maxDonors:100,scope:'Synthetic DEV pilot',maxArchiveBytes:1000000,maxStageBytes:10000000,minFreeBytes:1024,maxMinutes:1,
@@ -40,6 +43,7 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   const app=express()
   app.use(express.json(),express.urlencoded({extended:false}))
   app.use('/dev/bdportal/api/gtreq',routes({config,secret,query:db.query.bind(db)}))
+  app.post('/identity',(req,res)=>res.json({signed_user:req.body.username,token:'synthetic-token'}))
   app.post('/dev/bdportal/api/auth',(_req,res)=>res.json({signed_user:'tester',token:tok}))
   app.post('/dev/bdportal/api/ulog',(_req,res)=>res.send('OK'))
   app.get('/dev/bdportal/api/ruthere',(_req,res)=>res.send('online'))
@@ -59,6 +63,9 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   assert.equal((await post('',spec)).status,403)
   assert.equal((await post('/options',{tok})).status,403)
   await db.query("update useracc set level=2 where login='tester'")
+  config.maxDonors=1
+  assert.equal((await post('',spec)).status,400)
+  config.maxDonors=100
   for (const patch of [{mafMin:'.1'},{combinedR2Min:.29},{products:['x']},{brnums:[]},{mafPopulation:'batch'}])
     assert.equal((await post('',{...spec,...patch})).status,400)
   assert.equal((await (await post('/options',{tok})).json()).scope,'Synthetic DEV pilot')
@@ -120,12 +127,34 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await assert.rejects(fs.access(path.join(config.spool,failedId,'download.tar')))
   await tick(db,config,notify)
   await db.query("update useracc set level=2 where login='tester'")
-  // boot the actual middleware with its db.js adapter on this socket-only database
+  // revoke access while the worker is extracting, after its first level check
+  const revokedId=(await (await post('',{...spec,requestKey:crypto.randomUUID()})).json()).id
+  const duringExtraction={async query(sql, values) {
+    if (sql.includes('from subjects s'))
+      await db.query("update useracc set level=1 where login='tester'")
+    return db.query(sql,values)
+  }}
+  await tick(duringExtraction,config,notify)
+  assert.equal((await db.query('select state from genotype_job where id=$1',[revokedId])).rows[0].state,'failed')
+  await assert.rejects(fs.access(path.join(config.spool,revokedId,'download.tar')))
+  await tick(db,config,notify)
+  await db.query("update useracc set level=2 where login='tester'")
+  // boot the actual middleware with an independent pilot queue and access list
+  const pilotDatabase='bdportal_genotype_test'
+  await db.query('create database bdportal_genotype_test')
+  const pilotDb=new Client({database:pilotDatabase})
+  await pilotDb.connect()
+  t.after(()=>pilotDb.end())
+  await pilotDb.query(accountSchema)
+  await pilotDb.query(genotypeSchema)
+  await pilotDb.query(inventoryFixture)
+  await pilotDb.query("insert into useracc(login) values ('tester')")
   const configFile=path.join(root,'genotype-test.json')
-  await fs.writeFile(configFile,JSON.stringify(config))
+  await fs.writeFile(configFile,JSON.stringify({...config,database:{database:pilotDatabase}}))
   const mw=spawn(process.execPath,[path.join(__dirname,'../server.js')],{cwd:root,
     env:{...process.env,BDPORTAL_BIND_HOST:'127.0.0.1',DEV_PORT:'0',DB_SRV:root,
-      DB_USER:process.env.PGUSER,JWTSHH:'isolated-secret',GENOTYPE_CONFIG:configFile},
+      DB_USER:process.env.PGUSER,AUTH_URL:new URL('/identity',base).href,
+      JWTSHH:'isolated-secret',GENOTYPE_CONFIG:configFile},
     stdio:['ignore','pipe','pipe']})
   t.after(()=>mw.kill())
   const port=await new Promise((resolve,reject)=>{
@@ -139,13 +168,23 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   const mwBase='http://127.0.0.1:'+port
   assert.equal(await (await fetch(mwBase+'/ruthere')).text(),'online')
   const mwToken=jwt.sign('tester','isolated-secret')
-  const realPost=(route,data)=>fetch(mwBase+'/gtreq'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const mwPost=(route,data)=>fetch(mwBase+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const realPost=(route,data)=>mwPost('/gtreq'+route,data)
+  assert.equal((await realPost('/options',{tok:mwToken})).status,403)
+  await pilotDb.query("update useracc set level=2 where login='tester'")
+  await db.query("update useracc set level=1 where login='tester'")
+  assert.equal((await mwPost('/auth',{username:'TESTER@libd.org',password:'test'})).status,200)
+  await pilotDb.query("insert into useracc(login, level) values ('pilot-only',2)")
+  assert.equal((await mwPost('/auth',{username:'pilot-only',password:'test'})).status,403)
   const real=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
   assert.equal(real.status,202)
   const realId=(await real.json()).id
-  await tick(db,config,notify)
+  assert.equal((await db.query('select id from genotype_job where id=$1',[realId])).rowCount,0)
+  assert.equal((await pilotDb.query('select * from userlog')).rowCount,1)
+  await tick(pilotDb,config,notify)
   assert.equal((await (await realPost('/'+realId+'/status',{tok:mwToken})).json()).state,'ready')
-  await tick(db,config,notify)
+  await tick(pilotDb,config,notify)
+  await db.query("update useracc set level=2 where login='tester'")
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN})
   t.after(()=>browser.close())
   const page=await browser.newPage()
@@ -156,6 +195,15 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await page.locator('[name=username]').fill('tester')
   await page.locator('[name=password]').fill('test')
   await page.locator('button[type=submit]').click()
+  config.maxDonors=1
+  await page.locator('#dx .lg-item').first().click()
+  if (await page.locator('#dx .lg-apply').isVisible()) await page.locator('#dx .lg-apply').click()
+  await page.getByRole('button',{name:'Request Genotypes'}).click()
+  await page.getByText('This selection exceeds the genotype request limit of 1 donor.').waitFor()
+  assert.equal(await page.getByRole('button',{name:'Request',exact:true}).isDisabled(),true)
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  config.maxDonors=100
+  await page.getByRole('button',{name:'Clear',exact:true}).click()
   await page.locator('#sex .lg-item').first().click()
   if (await page.locator('#sex .lg-apply').isVisible()) await page.locator('#sex .lg-apply').click()
   async function submitDialog(selected) {

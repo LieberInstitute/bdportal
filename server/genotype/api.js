@@ -11,9 +11,11 @@ function reject(status, message) {
 
 function specification(body, config) {
   const {brnums, mafPopulation, mafMin, combinedR2Min, allowGuarded, requestKey} = body
-  if (!Array.isArray(brnums) || !brnums.length || brnums.length > config.maxDonors ||
+  if (!Array.isArray(brnums) || !brnums.length ||
       !brnums.every(br => typeof br === 'string' && /^Br[0-9]{3,4}$/.test(br)))
-    reject(400, 'Invalid donor list or request size.')
+    reject(400, 'Invalid donor list.')
+  if (brnums.length > config.maxDonors)
+    reject(400, `This selection exceeds the genotype request limit of ${config.maxDonors} ${config.maxDonors === 1 ? 'donor' : 'donors'}.`)
   if (typeof requestKey!=='string' || !uuid.test(requestKey) || !Array.isArray(body.products) || !body.products.length ||
       !body.products.every(p => products.includes(p) && config.products.includes(p)))
     reject(400, 'Invalid request key or unavailable product.')
@@ -48,7 +50,7 @@ function routes({query, config, secret}) {
   })
   router.post('/options', (_req,res) => {
     res.set('Cache-Control','private, no-store')
-    res.json({products:config.products, scope:config.scope})
+    res.json({products:config.products, scope:config.scope, maxDonors:config.maxDonors})
   })
   router.post('/',async (req,res,next) => {
     try {
