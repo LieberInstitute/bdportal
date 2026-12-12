@@ -2016,40 +2016,33 @@ export async function reqGenotypes(spec, action = '') {
   return result
 }
 
-export async function saveRStagedFile(relpath, newfname) {
-  const a = document.createElement('a');
-  //make sure relpath replaces / with | :
-  relpath=relpath.replace(/\//g, '|')
-  const href=`${MW_SERVER}/rstaging/${relpath}`
-  a.href = href ;
-  if (newfname && newfname.length) {
-     //NOTE: download attribute only honored for links to resources with the same origin !!
-     a.download = newfname;
+function postFileDownload(route, file, filename) {
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = `${MW_SERVER}/${route}`;
+  form.target = '_blank';
+  form.rel = 'noopener';
+  form.hidden = true;
+  // browser-managed downloads stream directly and keep the token in the POST body
+  for (const [name, value] of Object.entries({file, filename, tok: rGlobs.login_jwt})) {
+    const field = document.createElement('input');
+    field.type = 'hidden';
+    field.name = name;
+    field.value = value;
+    form.appendChild(field);
   }
-  //a.addEventListener('click', () => {
-  //  setTimeout(() => URL.revokeObjectURL(a.href), 30 * 1000); //prevent timeout?
-  //});
-  document.body.appendChild(a); //FF needs this
-  a.click();
-  //a.remove();
-  document.body.removeChild(a); //FF needed this
-  return href;
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
 }
 
-export async function saveStaticDataFile(relpath) { // this is a path relative to H5BASE file
-  const a = document.createElement('a');
-  //make sure relpath replaces / with | :
-  relpath=relpath.replace(/\//g, '|')
-  const href=`${MW_SERVER}/stdata/${relpath}`
-  a.href = href ;
-  //a.addEventListener('click', () => {
-  //  setTimeout(() => URL.revokeObjectURL(a.href), 30 * 1000); //prevent timeout?
-  //});
-  document.body.appendChild(a); //FF needs this
-  a.click();
-  //a.remove();
-  document.body.removeChild(a); //FF needed this
-  return href;
+export async function saveRStagedFile(relpath, newfname = '') {
+  postFileDownload('rstaging', relpath, newfname);
+  return relpath;
+}
+
+export async function saveStaticDataFile(relpath) {
+  postFileDownload('stdata', relpath, '');
 }
 
 export async function getRStagedJSON(relpath, callbackFn, ...args) {

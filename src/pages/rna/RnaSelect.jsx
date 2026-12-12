@@ -10,7 +10,7 @@ import {
   useFltCtxUpdate, useRData, getFilterData, getFilterSet, applyFilterSet,
   clearFilters, getDatasetCitation, getDatasetName,  getDatasetDegFile, getEqtlUrls,
   rGlobs, applyBrList, clearBrListFilter, getBrListFilter, anyActiveFilters, getFilterAgeRange,
-  getFilterNames, saveStaticDataFile, arraySMerge} from '../../comp/RDataCtx'
+  getFilterNames, saveStaticDataFile, arraySMerge, useLoginCtx} from '../../comp/RDataCtx'
 
 import { FltMList } from '../../comp/FltMList'
 import { Button } from 'reactstrap'
@@ -21,6 +21,7 @@ import { clearTooltips, setupTooltips } from '../../comp/ui';
 
 
 function DSetInfo ( { dix } ) {
+  const [login] = useLoginCtx();
   function prepRefHtml(ref) {
     // ref=ref.replace(/\|/g, "<br>")
     let rl = ref.trim().split(/\|/)
@@ -46,14 +47,6 @@ function DSetInfo ( { dix } ) {
     return `<b>${rl[1]}</b><br/>${rl[0]},&nbsp;${rl[2]}`
   }
 
-  async function onDegClick(fdl) {
-    $("#degdlBtn").prop('disabled', true);
-    saveStaticDataFile(fdl).then( ()=> {
-          $("#degdlBtn").prop('disabled', false)
-        }
-     )
-  }
-
   const degfile=dix>0 ? getDatasetDegFile(dix) : '';
   let degdl=(degfile.length>0) ? `degradation/${degfile}` : '';
   const ref = dix>0 ? getDatasetCitation(0, dix) : '';
@@ -76,10 +69,14 @@ function DSetInfo ( { dix } ) {
         {ueqtl && <a href={ueqtl} rel="noreferrer" target="_blank">eQTLs</a>}
         {ude && <a href={ude} rel="noreferrer" target="_blank">Differential expression</a>}
         {udev && <a href={udev} rel="noreferrer" target="_blank">Developmental plots</a>}
-        {degdl && <Button id="degdlBtn" className="btn-sm app-btn" onClick={() => onDegClick(degdl)}>Degradation data</Button>}
+        {degdl && <span title={login ? 'Download degradation matrix for this dataset' : 'Sign in to download degradation data'}>
+          <Button id="degdlBtn" disabled={!login} className="btn-sm app-btn"
+            onClick={() => saveStaticDataFile(degdl)}>Degradation data</Button>
+        </span>}
       </div>}
     </div>
   )
+
 
 }
 

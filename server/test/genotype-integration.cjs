@@ -149,11 +149,27 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   await pilotDb.query(genotypeSchema)
   await pilotDb.query(inventoryFixture)
   await pilotDb.query("insert into useracc(login) values ('tester')")
+  const stageDir=path.join(root,'rstaging')
+  const h5Dir=path.join(root,'h5base')
+  const stage='r123abc'
+  const expressionFile=stage+'/Selection.rda'
+  const plotFile=stage+'/agePlot_n1.json.gz'
+  const degradationFile='degradation/Astellas_DG.degradation.rda'
+  await fs.mkdir(path.join(stageDir,stage),{recursive:true})
+  await fs.mkdir(path.join(h5Dir,'degradation'),{recursive:true})
+  await fs.writeFile(path.join(stageDir,expressionFile),'synthetic RSE')
+  await fs.writeFile(path.join(stageDir,plotFile),gzipSync('{"data":[]}'))
+  await fs.writeFile(path.join(stageDir,stage,'other.json'),'{}')
+  await fs.writeFile(path.join(h5Dir,degradationFile),'synthetic degradation matrix')
+  await fs.symlink(path.join(h5Dir,degradationFile),path.join(stageDir,stage,'Alias.rda'))
+  await db.query(`create function save_rse(varchar,varchar[],integer,varchar[],varchar,varchar,varchar)
+    returns text language sql as $$select '${expressionFile}'::text$$`)
   const configFile=path.join(root,'genotype-test.json')
   await fs.writeFile(configFile,JSON.stringify({...config,database:{database:pilotDatabase}}))
   const mw=spawn(process.execPath,[path.join(__dirname,'../server.js')],{cwd:root,
     env:{...process.env,BDPORTAL_BIND_HOST:'127.0.0.1',DEV_PORT:'0',DB_SRV:root,
       DB_USER:process.env.PGUSER,AUTH_URL:new URL('/identity',base).href,
+      R_FILE_STAGING:stageDir,BDPORTAL_H5BASE:h5Dir,
       JWTSHH:'isolated-secret',GENOTYPE_CONFIG:configFile},
     stdio:['ignore','pipe','pipe']})
   t.after(()=>mw.kill())
@@ -176,6 +192,40 @@ test('matrix and browse submit authenticated jobs to the same release CLI',async
   assert.equal((await mwPost('/auth',{username:'TESTER@libd.org',password:'test'})).status,200)
   await pilotDb.query("insert into useracc(login, level) values ('pilot-only',2)")
   assert.equal((await mwPost('/auth',{username:'pilot-only',password:'test'})).status,403)
+
+  const authCheck={username:'TESTER@libd.org',token:mwToken}
+  const exportSpec={tok:mwToken,fname:'Selection.rda',feature:'g',filetype:'rda',dtype:'counts',samples:['R123456']}
+  const stagedGet=file=>fetch(mwBase+'/rstaging/'+file.replace('/','|'))
+  const filePost=(route,file,tok=mwToken)=>fetch(mwBase+route,{method:'POST',body:new URLSearchParams({file,tok})})
+  assert.equal(await (await mwPost('/authck',authCheck)).text(),'tester')
+  assert.equal((await mwPost('/authck',{...authCheck,username:'other'})).status,403)
+  assert.equal((await mwPost('/pgdb/adl',exportSpec)).status,200)
+  assert.equal((await stagedGet(expressionFile)).status,403)
+  assert.equal((await stagedGet(stage+'/other.json')).status,403)
+  const plot=await stagedGet(plotFile)
+  assert.equal(plot.status,200)
+  assert.deepEqual(Buffer.from(await plot.arrayBuffer()),gzipSync('{"data":[]}'))
+  assert.equal((await stagedGet(stage+'/boxPlot_n1.json.gz')).status,404)
+  assert.equal((await filePost('/rstaging',expressionFile,'')).status,403)
+  assert.equal((await filePost('/rstaging',stage+'/Alias.rda')).status,403)
+  assert.equal((await filePost('/rstaging',stage+'/Missing.rda')).status,404)
+  const expressionDownload=await filePost('/rstaging',expressionFile)
+  assert.equal(expressionDownload.status,200)
+  assert.match(expressionDownload.headers.get('Content-Disposition'),/attachment.*Selection\.rda/)
+  assert.equal(await expressionDownload.text(),'synthetic RSE')
+  assert.equal((await filePost('/stdata',degradationFile,'')).status,403)
+  assert.equal((await filePost('/stdata','h5_rse_gene/se.rds')).status,403)
+  assert.equal(await (await filePost('/stdata',degradationFile)).text(),'synthetic degradation matrix')
+
+  // a still-valid signed token no longer permits exports after primary removal
+  await db.query("delete from useracc where login='tester'")
+  assert.equal((await mwPost('/authck',authCheck)).status,403)
+  assert.equal((await mwPost('/pgdb/adl',exportSpec)).status,403)
+  assert.equal((await filePost('/rstaging',expressionFile)).status,403)
+  assert.equal((await filePost('/stdata',degradationFile)).status,403)
+  assert.equal((await stagedGet(plotFile)).status,200)
+  await db.query("insert into useracc(login) values ('tester')")
+
   const real=await realPost('',{...spec,tok:mwToken,requestKey:crypto.randomUUID()})
   assert.equal(real.status,202)
   const realId=(await real.json()).id

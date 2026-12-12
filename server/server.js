@@ -68,6 +68,8 @@ if (hostname=="gryzen" || hostname=="glin" || hostname=="gdebsrv") {
   //}
 }
 
+r_filedir = process.env.R_FILE_STAGING || r_filedir;
+d_filedir = process.env.BDPORTAL_H5BASE || d_filedir;
 
 
 // AUTH_URL overrides the full endpoint (e.g. http://127.0.0.1:4017/ to reach node_auth on
@@ -120,6 +122,29 @@ function userHasAccess(uname) {
       });
   });
 }
+
+async function requirePortalAccess(token, res, expectedLogin) {
+  let login;
+  try {
+    const signed = jwt.verify(token, jwt_shh);
+    login = typeof signed === 'string' ? normalizeLogin(signed) : '';
+  } catch {
+    login = '';
+  }
+  if (!login || (expectedLogin !== undefined && expectedLogin !== login)) {
+    res.status(403).send('Portal login required.');
+    return;
+  }
+
+  const localUser = localAuthEnabled && login === normalizeLogin(process.env.testUser);
+  try {
+    if (localUser || await userHasAccess(login)) return login;
+    res.status(403).send('This account does not have access to the portal.');
+  } catch (err) {
+    console.error('Portal access check failed:', err.message);
+    res.status(500).send('Could not check portal access.');
+  }
+}
 // ----------- middleware setup -----
 // requests FIRST go through these MIDDLEware app.use() handlers which can transform/parse the request
 //      and THEN they arrive at app.get()/app.post() ENDpoint handlers
@@ -146,20 +171,10 @@ app.get('/', (req, res) => {
 });
 
 
-app.post('/authck', (req, res) => {
-  //const jwt_token = req.headers.authorization;
-  const jwt_token = req.body.token;
-  let uname = req.body.username; // does not matter
-  try {
-    // override username with the one in the encoded token
-      const decoded_token = jwt.verify(jwt_token, jwt_shh);
-      if (uname == decoded_token)  //override prev given username
-          res.send(uname)
-      else res.status(403).send("JWT error: username mismatch!")
-  } catch(err) {
-       res.status(403).send("Unauthorized Access /user AUTH");
-    return;
-  }
+app.post('/authck', async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? normalizeLogin(req.body.username) : '';
+  const login = await requirePortalAccess(req.body?.token, res, username);
+  if (login) res.send(login);
 });
 
 app.post('/auth', async (req, res) => {
@@ -317,16 +332,8 @@ app.post('/pgdb/gcheck', (req, res) => {
    });
 });
 
-app.post('/pgdb/adl', (req, res) => {
-   const jwt_token = req.body.tok;
-   let login='';
-   try {
-     // set username with the one in the encoded token
-       login = jwt.verify(jwt_token, jwt_shh);
-   } catch(err) {
-        res.status(403).send("Unauthorized Access /user AUTH");
-        return;
-   }
+app.post('/pgdb/adl', async (req, res) => {
+   if (!await requirePortalAccess(req.body?.tok, res)) return;
    let body=req.body
    let feature=body.feature || 'g';
    feature=feature.charAt(0).toLowerCase(); // 'g', 't', 'e', 'j' or 'm'
@@ -506,61 +513,58 @@ app.get(['/pgdb/:qry/:dtype','/pgdb/:qry'] , (req, res)=> {
     }
 })
 
-async function sendDataFile(req, res, baseDir, qprefix) {
-  let relpath=req.params.fpath
-  //convert relpath
-  relpath=relpath.replace(/\|/g, '/')
-  db.clog(`${qprefix} got file query:`, relpath);
-  if (path.isAbsolute(relpath) || relpath.split('/').includes('..'))
-    return res.sendStatus(403);
-  let fpath=path.join(baseDir, relpath);
-  // preserve existing data links while excluding the dedicated genotype job tree
-  if (genotypeSettings) {
-    try {
-      fpath=await fs.promises.realpath(fpath);
-      const spool=genotypeSettings.spool;
-      if (fpath === spool || fpath.startsWith(spool + path.sep)) return res.sendStatus(403);
-    } catch (e) {
-      return res.sendStatus(e.code === 'ENOENT' ? 404 : e.code === 'EACCES' ? 403 : 500);
-    }
+const stagedPlot = /^r[0-9a-f]+\/(?:age|box)Plot_n[0-9]+\.json(?:\.gz)?$/;
+const stagedExport = /^r[0-9a-f]+\/[\w][\w.() -]*\.(?:rda|(?:csv|tsv)(?:\.gz)?)$/i;
+const degradationExport = /^degradation\/(?:Astellas_DG|BrainSeq_Phase1|BrainSeq_Phase2_DLPFC|BrainSeq_Phase2_HIPPO|BrainSeq_Phase3_Caudate)\.degradation\.rda$/;
+
+async function sendDataFile(res, baseDir, relpath, attachment) {
+  function sendError(err) {
+    if (!err || res.headersSent || res.destroyed) return;
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.status === 404)
+      return res.status(404).send('Requested file does not exist.');
+    if (err.code === 'EACCES' || err.code === 'EPERM' || err.status === 403)
+      return res.status(403).send('Requested file is not readable.');
+    console.error('Portal file download failed:', err.message);
+    res.status(500).send('Could not send the requested file.');
   }
-  fs.access(fpath, fs.constants.R_OK, (err)=>{
-     if (err) {
-       const ecode=err.code || 'ERR'
-       db.clog(`${qprefix} fs access error [${ecode}] for:`, fpath)
-       if (ecode==='ENOENT')
-           return res.status(404).send(`ERROR: file does not exist: ${fpath}`);
-       if (ecode==='EACCES')
-           return res.status(403).send(`ERROR: no read access to file: ${fpath}`);
-       return res.status(500).send(`ERROR: cannot access file (${ecode}): ${fpath}`);
-     }
 
-     const sendDone=(sendErr)=>{
-       if (!sendErr) return;
-       const scode=sendErr.statusCode ||
-              ((sendErr.code==='ENOENT') ? 404 : (sendErr.code==='EACCES') ? 403 : 500);
-       db.clog(`${qprefix} send error [${sendErr.code || sendErr.statusCode || 'ERR'}] for:`, fpath)
-       if (res.headersSent) return;
-       if (scode===404) return res.status(404).send(`ERROR: file does not exist: ${fpath}`);
-       if (scode===403) return res.status(403).send(`ERROR: no read access to file: ${fpath}`);
-       return res.status(500).send(`ERROR: failed sending file: ${fpath}`);
-     }
-
-     // Plain resources can be displayed in-browser; everything else downloads.
-     if (relpath.endsWith('.json.gz') || relpath.endsWith('.json') || relpath.endsWith('.png'))
-          res.sendFile(fpath, sendDone)
-     else
-          res.download(fpath, sendDone)
-  })
+  try {
+    const base = await fs.promises.realpath(baseDir);
+    const expected = path.resolve(base, relpath);
+    const file = await fs.promises.realpath(expected);
+    const spool = genotypeSettings?.spool;
+    // allow only regular files at the expected path inside the authorized root
+    if (!file.startsWith(base + path.sep) || file !== expected ||
+        (spool && (file === spool || file.startsWith(spool + path.sep))))
+      return res.sendStatus(403);
+    if (!(await fs.promises.stat(file)).isFile()) return res.sendStatus(404);
+    if (attachment) {
+      res.set('Cache-Control', 'private, no-store');
+      return res.download(file, attachment, sendError);
+    }
+    if (file.endsWith('.json')) res.setHeader('Content-Type', 'application/json');
+    res.sendFile(file, sendError);
+  } catch (err) {
+    sendError(err);
+  }
 }
 
-app.get('/rstaging/:fpath', (req, res)=> {
-  sendDataFile(req, res, r_filedir, '~~');
-})
+app.get('/rstaging/:fpath', (req, res) => {
+  const relpath = req.params.fpath.replace(/\|/g, '/');
+  if (!stagedPlot.test(relpath)) return res.sendStatus(403);
+  return sendDataFile(res, r_filedir, relpath);
+});
 
-app.get('/stdata/:fpath', (req, res)=> { // static data file under H5BASE file directory
-  sendDataFile(req, res, d_filedir, '>>>');
-})
+async function sendPortalDownload(req, res, baseDir, allowedPath) {
+  if (!await requirePortalAccess(req.body?.tok, res)) return;
+  const { file, filename } = req.body;
+  if (typeof file !== 'string' || !allowedPath.test(file)) return res.sendStatus(403);
+  const name = typeof filename === 'string' && /^[\w.() -]+$/.test(filename) ? filename : path.basename(file);
+  return sendDataFile(res, baseDir, file, name);
+}
+
+app.post('/rstaging', (req, res) => sendPortalDownload(req, res, r_filedir, stagedExport));
+app.post('/stdata', (req, res) => sendPortalDownload(req, res, d_filedir, degradationExport));
 
 
 app.get('/ruthere', (req, res)=> {
