@@ -1,5 +1,5 @@
 import $ from 'jquery';
-import {useState, useEffect, useRef} from 'preact/hooks';
+import {useState, useEffect, useRef, useCallback, useId} from 'preact/hooks';
 import { rGlobs, useRData,  useFirstRender, br2Smp, smp2Br,
    smpBrTotals, dtBrOriCounts, dtFilters, dtaNames,  useFltCtx,
    dtaBrains, anyActiveFilters, getFilterSet, useLoginCtx, reqGenotypes,
@@ -13,12 +13,12 @@ import './RSelSummary.css'
 import { DlgDownload } from './DlgDownload';
 import { DlgRequest } from './DlgRequest';
 import { DlgSaveCSV } from './DlgSaveTable';
-import { DlgReqGeno } from './DlgReqGeno';
+import { DlgReqGeno, getGenotypeOptions } from './DlgReqGeno';
 import {ToastBox} from './ToastBox'
 
 import { useModal } from './useModal';
 import { DlgBrUpload } from './DlgBrUpload'
-import { rowCSV, rowTSV }  from './gutils';
+import { formatBrNum, rowCSV, rowTSV } from './gutils';
 import { navigateTo, hrefTo, currentPageTab} from './header';
 
 import { clearTooltips, setupTooltips } from './ui';
@@ -35,25 +35,47 @@ function BrSetButtons({ numbr, show, browse, brSet, getBrowseTable, login } ) {
 
   const [isFullBrSave, toggleFullBrSave]=useModal()
   const [isReqGeno, toggleReqGeno]=useModal()
+  const [,token]=useLoginCtx()
+  const [genotypeAccess,setGenotypeAccess]=useState(null)
+  const [genotypeRetry,setGenotypeRetry]=useState(0)
+  const genotypeNoteId=useId()
+  const denyGenotypeAccess=useCallback(()=>setGenotypeAccess({token,state:'denied'}),[token])
+
+  useEffect(()=>{
+    if (!token) {
+      setGenotypeAccess(null)
+      return
+    }
+    const controller=new AbortController()
+    getGenotypeOptions(token,controller.signal).then(options=>{
+      if (!controller.signal.aborted) setGenotypeAccess({token,state:options ? 'allowed' : 'denied'})
+    }).catch(()=>{
+      if (!controller.signal.aborted) setGenotypeAccess({token,state:'unavailable'})
+    })
+    return ()=>controller.abort()
+  },[token,genotypeRetry])
+
+  function retryGenotypeCheck() {
+    setGenotypeAccess(null)
+    setGenotypeRetry(attempt=>attempt+1)
+  }
+
   function clickBrBrowseButton() {
     navigateTo('brsel', 'browse')
   }
 
   function getBrNumSet() {
-    const brset=brSet?brSet:dtBrXsel
-    const barr=[]
-    brset.forEach( brix => {
-       const [brint, ...rest]=dtaBrains[brix]
-       barr.push(`Br${brint}`)
-    })
-    return barr
+    return Array.from(brSet || dtBrXsel,brix=>formatBrNum(dtaBrains[brix][0]))
   }
 
   if (!show || numbr<1) return null;
 
-  const reqgenotip = login.length==0 ? plzlog : "Request genotype data for current selection";
+  const genotypeState=token ? (genotypeAccess?.token===token ? genotypeAccess.state : 'checking') : 'signed-out'
+  const genotypeNote={checking:'Checking genotype access...',denied:'Genotype access required.',
+    unavailable:'Could not check genotype access.'}[genotypeState]
+  const canRetryGenotype=genotypeState==='unavailable'
+  const reqgenotip=!token ? plzlog : genotypeNote || 'Request genotype data for current selection';
   const exporttip = login.length==0 ? plzlog : "Export CSV table with selected brains info";
-  const reqGenoDisable=(login.length==0)
   return (<Col>
    <Row id="brsetbtns" className="d-flex flex-nowrap align-items-center justify-content-between mt-2">
     <Col className="col-auto m-0">
@@ -70,11 +92,14 @@ function BrSetButtons({ numbr, show, browse, brSet, getBrowseTable, login } ) {
               : <DlgSaveCSV data={getBrSelData([0,1,2,3], brSet)} isOpen={isFullBrSave} fname={`brain_set_n${numbr}`} toggle={toggleFullBrSave} />
      }
      <Col className="col-auto m-0">
-        <Button id="btnGtReq" className="btn-light btn-sm app-btn" disabled={reqGenoDisable} onClick={toggleReqGeno}
-           data-toggle="tooltip" title={`${reqgenotip}`} >Request Genotypes</Button>
+        <Button id="btnGtReq" className="btn-light btn-sm app-btn" disabled={genotypeState!=='allowed' && !canRetryGenotype}
+           onClick={canRetryGenotype ? retryGenotypeCheck : toggleReqGeno} aria-describedby={genotypeNote ? genotypeNoteId : undefined}
+           data-toggle="tooltip" title={reqgenotip}>{canRetryGenotype ? 'Retry genotype check' : 'Request Genotypes'}</Button>
      </Col>
-     <DlgReqGeno getDonors={getBrNumSet}  email={`${login}@libd.org`} submit={reqGenotypes} isOpen={isReqGeno} toggle={toggleReqGeno} />
+     <DlgReqGeno getDonors={getBrNumSet} email={`${login}@libd.org`} submit={reqGenotypes} isOpen={isReqGeno}
+       toggle={toggleReqGeno} token={token} onAccessDenied={denyGenotypeAccess} />
    </Row>
+   {genotypeNote && <p id={genotypeNoteId} className="small text-center text-muted mb-0 mt-1" role="status">{genotypeNote}</p>}
    <Row className="d-flex justify-content-center mt-2">
      { browse ?  <span class="red-info-text br-set-info"> &nbsp; </span>
        : <span class="red-info-text br-set-info">

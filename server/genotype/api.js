@@ -35,7 +35,7 @@ async function permitted(query, login) {
   return (await query('select 1 from useracc where login=$1 and level=2',[login])).rowCount === 1
 }
 
-function routes({query, config, secret}) {
+function routes({query, config, secret, hasPortalAccess}) {
   const router = express.Router()
   router.use(async (req,res,next) => {
     try {
@@ -44,6 +44,7 @@ function routes({query, config, secret}) {
     } catch { return res.status(403).json({message:'Portal login required.'}) }
     try {
       if (!config) reject(503, 'Genotype release is not configured.')
+      if (!await hasPortalAccess(req.login)) reject(403, 'This account does not have access to the portal.')
       if (!await permitted(query,req.login)) reject(403,'Genotype download permission required.')
       next()
     } catch (e) { next(e) }

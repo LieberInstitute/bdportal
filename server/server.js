@@ -389,7 +389,8 @@ const genotypeDb = genotypeSettings?.database ? new Pool(genotypeSettings.databa
 app.use('/gtreq', genotype.routes({
   query: (sql, values) => genotypeDb ? genotypeDb.query(sql, values) : db.wquery(sql, values, null),
   config: genotypeSettings,
-  secret: jwt_shh
+  secret: jwt_shh,
+  hasPortalAccess: userHasAccess
 }))
 
 app.post('/pgdb/plotdl', (req, res) => {

@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { DlgModal } from './DlgModal'
+import { MW_SERVER } from '../appcfg'
 
 const choices = [['vcf','Imputed VCF'], ['bcf','Imputed BCF'], ['pgen','Dosage PGEN'],
   ['typed','Typed VCFs'], ['idat','Raw IDAT pairs']]
 
-export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
+export async function getGenotypeOptions(token, signal) {
+  const response = await fetch(`${MW_SERVER}/gtreq/options`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({tok:token}), signal
+  })
+  if (response.status === 403) return null
+  if (!response.ok) throw new Error('Could not check genotype access.')
+  return response.json()
+}
+
+export function DlgReqGeno({isOpen,toggle,getDonors,submit,email,token,onAccessDenied}) {
   const [population,setPopulation]=useState('source')
   const [percent,setPercent]=useState('1')
   const [r2,setR2]=useState('0.8')
@@ -14,6 +25,8 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
   const [error,setError]=useState('')
   const [job,setJob]=useState('')
   const [options,setOptions]=useState(null)
+  const [optionsFailed,setOptionsFailed]=useState(false)
+  const [optionsRetry,setOptionsRetry]=useState(0)
   const attempt=useRef(null)
   const imputed=products.some(p=>['vcf','bcf','pgen'].includes(p))
   const donors=isOpen ? getDonors() : []
@@ -21,21 +34,31 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
   const exceedsLimit=donors.length > maxDonors
 
   useEffect(()=>{
+    setOptions(null)
     if (!isOpen) return
-    let active=true
+    const controller=new AbortController()
     setJob('')
     setError('')
-    setOptions(null)
-    submit({},'/options').then(result=>{
-      if (!active) return
+    setOptionsFailed(false)
+    getGenotypeOptions(token,controller.signal).then(result=>{
+      if (controller.signal.aborted) return
+      if (!result) {
+        setError('Your account needs genotype access to make requests.')
+        onAccessDenied()
+        return
+      }
       setOptions(result)
       setProducts(current=>{
         const supported=current.filter(product=>result.products.includes(product))
         return supported.length ? supported : result.products.slice(0,1)
       })
-    }).catch(e=>{ if (active) setError(e.message) })
-    return ()=>{ active=false }
-  },[isOpen,submit])
+    }).catch(()=>{
+      if (controller.signal.aborted) return
+      setError('Could not check genotype access.')
+      setOptionsFailed(true)
+    })
+    return ()=>controller.abort()
+  },[isOpen,token,onAccessDenied,optionsRetry])
 
   async function request() {
     if (busy || !options || !products.length || !donors.length || exceedsLimit || job) return false
@@ -88,6 +111,7 @@ export function DlgReqGeno({isOpen,toggle,getDonors,submit,email}) {
             copies in that source batch. The release requires combined R2 of at least 0.3 and five expected copies.</p>
         </fieldset>}
         {error && <p role="alert">{error}</p>}
+        {optionsFailed && <button type="button" className="btn btn-light btn-sm" onClick={()=>setOptionsRetry(optionsRetry+1)}>Retry access check</button>}
       </fieldset>}
   </DlgModal>
 }
