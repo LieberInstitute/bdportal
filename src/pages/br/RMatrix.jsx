@@ -124,11 +124,12 @@ function RMatrix( props ) {
             //let rix=0, cix=0;
             if (isFirstRender || mxVals.length===0) return;
             //console.log('... RMatrix update ..>>')
-            if (dtFilters.reg.size==0) {
+            if (fltUpdId==='clear' || fltUpdId==='brlist') {
                 deselectAll(true);
                 appliedStates[0]=onlyStates[0];
                 appliedCol[0]=0;
             }
+            const xtEmpty = updateColumnAvailability();
             $('#rxMatrix > tbody > tr').each( (rix, tr ) => {
               $(tr).find('td').each( (cix, td) => {
                 let v=getMxVal(cix, rix+1);//mxVals[rix][cix];
@@ -136,9 +137,10 @@ function RMatrix( props ) {
                 //let v=rix.toString()+'.'+cix.toString();
                 let t=$(td);
                 t.html((v===0)?'':v);
+                t.toggleClass('xt-empty', xtEmpty[cix]);
                 shadeCell(t,v);
                 if (cix+1===selcol[0] && selregs[rix])
-                       selectCell(t, rix, cix, 1);
+                       selectCell(t, rix, cix+1, 1);
               });
             });
             filterChanged();
@@ -399,7 +401,7 @@ function RMatrix( props ) {
       <div class="matrix-scroll noselect">
         <img class="matrix-brain" alt="" src={brainImg} />
         <div class="mxApply"><button type="button" class="lg-apply">Apply</button></div>
-        <table id="rxMatrix" aria-label="Sample counts by brain region and data type">
+        <table id="rxMatrix" aria-label="Subject counts by brain region and data type">
           <thead />
           <tbody />
         </table>
@@ -411,6 +413,17 @@ function RMatrix( props ) {
     </>
   )
 
+}
+
+function updateColumnAvailability() {
+  const empty = mxVals.slice(1).map(counts => !counts.slice(1).some(value => value > 0));
+  $('#rxMatrix thead th.rt').each((ix, header) => {
+    const item = $(header);
+    item.toggleClass('xt-empty', empty[ix]);
+    if (empty[ix]) item.attr('title', `No ${item.text()} data for the current filters`);
+    else item.removeAttr('title');
+  });
+  return empty;
 }
 
 function jqFillMatrix(xt, rn, rtooltips) { //takes values from mxVals!
@@ -425,10 +438,8 @@ function jqFillMatrix(xt, rn, rtooltips) { //takes values from mxVals!
   th.append('<tr><th class="cr" style="width:8rem;"></th>'+
      $.map(xt, (xt) => {
         return '<th class="rt"><div class="txRotate"><span>'+xt+'</span></div></th>';
-     }).join()+'</tr>');
-  // data types with no samples at all (placeholders for future data) get a muted column
-  const xtEmpty=xt.map( (x,j) => !rn.some( (r,i) => getMxVal(j,i+1)>0 ) );
-  th.find('th.rt').each( (j, e) => { if (xtEmpty[j]) $(e).addClass('xt-empty').attr('title', 'No '+xt[j]+' data yet'); });
+     }).join('')+'</tr>');
+  const xtEmpty = updateColumnAvailability();
      //populate rows:
  let tb= $('#rxMatrix > tbody');
  tb.empty();
@@ -440,8 +451,8 @@ function jqFillMatrix(xt, rn, rtooltips) { //takes values from mxVals!
               let v=getMxVal(j,i+1);//mxVals[j][i+1];
               if (v===0) v='';
               return (xtEmpty[j] ? '<td class="xt-empty">' : '<td>')+v+'</td>';
-            }).join() + "</tr>\n";
-      }).join());
+            }).join('') + "</tr>\n";
+      }).join(''));
       // now iterate through all cells to record their original color values
  $('#rxMatrix td').each(function() {
           let t=$(this);
