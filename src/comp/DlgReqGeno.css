@@ -1,0 +1,140 @@
+.genotype-request {
+  color: var(--bd-ink-2);
+  font-size: var(--bd-fs-sm);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.genotype-request p {
+  margin: 0 0 0.6rem;
+}
+
+.genotype-request .genotype-request-count {
+  margin-bottom: 0.4rem;
+  color: var(--bd-accent-dark);
+  font-size: var(--bd-fs);
+  font-weight: 600;
+}
+
+.genotype-request fieldset {
+  min-width: 0;
+  margin-bottom: 0.75rem;
+}
+
+.genotype-request legend {
+  margin-bottom: 0.25rem;
+  color: var(--bd-ink);
+  font-size: var(--bd-fs);
+  font-weight: 600;
+}
+
+.genotype-request-scope,
+.genotype-request-alert,
+.genotype-request-result {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+}
+
+.genotype-request-alert {
+  border-color: var(--bd-accent-tint);
+  background: var(--bd-accent-soft);
+  color: var(--bd-accent-dark);
+}
+
+.genotype-request-result p:last-child {
+  margin-bottom: 0;
+}
+
+.genotype-request-products,
+.genotype-request-filters {
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.genotype-request-products label,
+.genotype-request-guard {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  margin: 0;
+}
+
+.genotype-request-products label {
+  min-height: 2rem;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+}
+
+.genotype-request-products input,
+.genotype-request-guard input {
+  flex: none;
+  accent-color: var(--bd-accent);
+}
+
+.genotype-request-filters label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  margin: 0;
+}
+
+.genotype-request-filters select,
+.genotype-request-filters input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  margin-top: 0.16rem;
+  padding: 0.18rem 0.35rem;
+  border: 1px solid var(--bd-line-2);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-surface);
+  color: var(--bd-ink);
+}
+
+.genotype-request-guard {
+  margin-top: 0.6rem;
+}
+
+.genotype-request-help {
+  margin-top: 0.45rem;
+}
+
+.genotype-request-help summary {
+  color: var(--bd-accent-dark);
+  cursor: pointer;
+}
+
+.genotype-request-help p {
+  margin-top: 0.35rem;
+}
+
+/* use the dialog's padding on small screens without its inner container gutters */
+.modal-body:has(.genotype-request) > .container-fluid {
+  padding-inline: 0;
+}
+
+.modal-content:has(.genotype-request) .modal-footer button[type="submit"]:enabled {
+  border-color: var(--bd-accent-dark) !important;
+  border-radius: var(--bd-radius-sm) !important;
+  background-color: var(--bd-accent-dark) !important;
+  box-shadow: none;
+  color: #fff !important;
+}
+
+@media (max-width: 480px) {
+  .genotype-request-products,
+  .genotype-request-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .genotype-request-filters label:first-child {
+    grid-column: 1 / -1;
+  }
+}

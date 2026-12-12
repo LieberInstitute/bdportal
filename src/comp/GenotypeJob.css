@@ -1,0 +1,36 @@
+.genotype-job {
+  max-width: 36rem;
+  margin: 0.3rem auto;
+  padding: clamp(0.8rem, 3vw, 1.4rem);
+  border: 1px solid var(--bd-line);
+  border-radius: var(--bd-radius);
+  background: var(--bd-surface);
+  box-shadow: var(--bd-shadow);
+  color: var(--bd-ink-2);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.genotype-job h2 {
+  margin: 0 0 0.5rem;
+  color: var(--bd-ink);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.genotype-job p {
+  margin: 0 0 0.6rem;
+  font-size: var(--bd-fs);
+}
+
+.genotype-job p:last-child {
+  margin-bottom: 0;
+}
+
+.genotype-job-alert {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--bd-accent-tint);
+  border-radius: var(--bd-radius-sm);
+  background: var(--bd-accent-soft);
+  color: var(--bd-accent-dark);
+}
