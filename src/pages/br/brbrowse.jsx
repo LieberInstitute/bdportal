@@ -10,6 +10,7 @@ import {rGlobs, changeXType, RDataProvider, dtaNames, dtFilters,
 import { navRoutes } from '../../comp/header';
 import RSelSummary from '../../comp/RSelSummary'
 import { clearTooltips, setupTooltips } from '../../comp/ui';
+import { formatBrNum } from '../../comp/gutils';
 //dtBrXsel has the brains that passed the filters
 
 /* import useSWR from 'swr'
@@ -50,7 +51,7 @@ function getStickyCols(showGuids, showGenotyped) {
 }
 
 function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
-	const cells=[`${r+1}.`, `Br${brint}`]
+	const cells=[`${r+1}.`, formatBrNum(brint)]
 	if (showGenotyped) cells.push(isGenotyped(brix)
 		? <span aria-label="Genotyped" title="Genotyped">{'\u2713'}</span> : '')
 	if (showGuids) cells.push(`${guid}`)
@@ -60,7 +61,7 @@ function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, 
 }
 
 function getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
-	const cells=[`${r+1}`, `Br${brint}`]
+	const cells=[`${r+1}`, formatBrNum(brint)]
 	if (showGenotyped) cells.push(isGenotyped(brix) ? 1 : 0)
 	if (showGuids) cells.push(`${guid}`)
 	cells.push(`${dtaNames.dx[dxix]}`, `${dtaNames.race[raix]}`,
@@ -177,7 +178,7 @@ function getBrTblRow(rd, brix, i) {
 	  numws=ws[brix].length;
 	}
 	return(<tr key={i}>
-		<td>{i}.</td>	<td>Br{brint}</td><td>{guid}</td><td>{dtaNames.dx[dxix]}</td>
+		<td>{i}.</td>	<td>{formatBrNum(brint)}</td><td>{guid}</td><td>{dtaNames.dx[dxix]}</td>
 		<td>{dtaNames.race[raix]}</td> <td>{dtaNames.sex[six]}</td>	<td>{age}</td>
 		<td>{pmi}</td> <td>{dtaNames.mod[mi]}</td>
 		<td>{numrs}</td>	<td>{numds}</td>		<td>{numws}</td>

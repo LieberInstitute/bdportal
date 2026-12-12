@@ -140,6 +140,7 @@ function onBrListLoad(brlist) {
 		return 0
 	}
 	const n=applyBrList(brlist)
+	if (!n) return 0
 	setClearCounter(clearCounter + 1)
 	notifyUpdate('brlist')
 	return n

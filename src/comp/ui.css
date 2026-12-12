@@ -1006,3 +1006,21 @@ to be made available everywhere in the app
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.app-file-upload.brlist-file {
+  position: relative;
+}
+
+.app-file-upload.brlist-file input[type="file"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.app-file-upload.brlist-file:focus-within {
+  outline: 2px solid var(--bd-accent);
+  outline-offset: 2px;
+}
