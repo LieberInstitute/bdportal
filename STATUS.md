@@ -3,12 +3,13 @@
 ## Current state
 
 The DEV candidate at https://db.libd.net/dev/bdportal/ uses devel through
-6a93bdb. The [deployment](docs/deployment.md) identifies the two DEV services.
+7245473. The [deployment](docs/deployment.md) identifies the two DEV services.
 PostgreSQL rse, PL/R module 7 and the RSE trees are documented in
-~/work/R/dbwrk at bd97378. The 2026-12-12 DEV metadata bundle has SHA-256
-701edf2f5a2566eb284adbeb0864e124da65ad7ca42cd6d47591d69f17997fa3.
+~/work/R/dbwrk at bd97378. The 2026-12-14 DEV metadata bundle has SHA-256
+29567243232559c5193163231b24e2097eaf1f6720029e0618029410e75ab6c0.
 
-- 3,741 donor records, 3,734 selectable, 3,603 with a central genotype mapping.
+- 3,741 donor records (3,386 with BMI), 3,734 selectable (3,379 with BMI),
+  3,603 with a central genotype mapping.
   RNA selection and Counts cover 8,630 samples from 1,797 donors in 12
   datasets, including 2,534 VA_PTSD and 959 PTSD_BrainOmics samples.
 - DNAm has 1,074 array and 2,737 WGBS samples. WGS has 561 samples.

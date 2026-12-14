@@ -1,5 +1,39 @@
 # Development log
 
+## 2026-12-14  Donor BMI in DEV metadata bundle and frontend UI
+
+Branch devel, implementation and deployed DEV build 7245473.
+
+### Done
+
+- Extended `dnam-pull4webapp.pl` to export `subjects.bmi` as slot 12 of each
+  `brains` row (preserving `null` when missing) and validate the updated 13-slot
+  row shape and range (`0 < bmi < 200`). Documented the bundle shape in
+  [data-refresh.md](data-refresh.md).
+- Wired `bmi` into `dtaBrains` (with backward-compatible `null` fallback for
+  legacy 12-slot bundles) and `getBrSelData()` in `src/comp/RDataCtx.jsx`.
+- Added the **BMI** column (after **PMI**) to the Brain Set Builder Browse table
+  (both simplified and by-region modes), Browse CSV/TSV exports, Brain Set
+  exports (`getBrSelData`), and Bulk RNAseq Counts (`By subject`), rendering
+  missing values cleanly as empty cells/fields.
+- Extended `test/selection.mjs` to validate BMI schema, numeric/null values,
+  CSV/TSV formatting, and legacy 12-slot compatibility.
+
+### Measured
+
+- Regenerated `public/data/multi_dta.json.gz` via `./refresh-data.sh`: 3,741
+  donors (3,386 with BMI; 3,734 selectable, 3,379 with BMI), SHA-256
+  `29567243232559c5193163231b24e2097eaf1f6720029e0618029410e75ab6c0`.
+- `npm run lint`, `node test/selection.mjs`, and `npm run build-dev-based` all
+  passed.
+- Deployed `7245473` to `/dev/bdportal/` via `./deploy.sh dev`. Verified local
+  and HTTPS `/api/ruthere`, `/api/pgplrinit`, `/api/pgdb/dslist/rnaseq`,
+  byte-for-byte `multi_dta.json.gz` match, active DEV systemd services, and
+  `node test/dev-smoke.mjs` (`r242e3527deff90/agePlot_n5.json.gz`).
+- Verified in browser at `https://db.libd.net/dev/bdportal/` that the BMI column
+  renders numeric values and empty cells for missing BMI in Brain Set Builder
+  Browse (both total and by-region views) and Bulk RNAseq Counts (`By subject`).
+
 ## 2026-12-12  DEV identity refresh, RNA selection and autosomal panel
 
 Branch devel. Integrated sprucingup and genotype-rewrite at 8c8d875,
