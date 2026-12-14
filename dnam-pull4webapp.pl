@@ -300,18 +300,20 @@ my ($sth, $r)=dbExec(qq{with xs as ($seq)
   coalesce(mod,'n/a') as mod,
   case when exists(select from xs where s.brint=xs.brint) then 1 else 0 end as has_seq,
   case when genotyped is true then 1 else 0 end as genotyped,
-  case when dropped is true then 1 else 0 end as dropped from subjects s
+  case when dropped is true then 1 else 0 end as dropped,
+  bmi from subjects s
   where s.race is not null and s.sex is not null
   order by s.brint });
 
-## JSON out: array of [ord#, brint, guid, dx#, race#, sex#, age, pmi, mod, has_seq, genotyped, dropped]
-##            spec is   0     0       1    0     0     0     0    0    0     0          0          0
-##                      001000000000
+## JSON out: array of [ord#, brint, guid, dx#, race#, sex#, age, pmi, mod, has_seq, genotyped, dropped, bmi]
+##            spec is   0     0       1    0     0     0     0    0    0     0          0          0     0
+##                      0010000000000
 print '"brains": [';
 $i=0;
 my $nguid=0;
+my $nbmi=0;
 while (my $rd=dbFetch($sth)) {
- my ($brint, $guid, $dx_id, $race, $sex, $age, $pmi, $mod, $has_seq, $has_geno, $drop)=@$rd;
+ my ($brint, $guid, $dx_id, $race, $sex, $age, $pmi, $mod, $has_seq, $has_geno, $drop, $bmi)=@$rd;
  my $dxd=$dx[$dx_id];
  unless ($dxd) {
    warnmsg('subj_nodx', "Br$brint has dx_id $dx_id not found in dx table; excluded from brains");
@@ -334,7 +336,8 @@ while (my $rd=dbFetch($sth)) {
  $i++;
  $br{$brint}=$i;
  $nguid++ if length($guid);
- print ' '.jsonarr([$i, $brint, $guid, $$dxd[0], $ridx, $sidx, $age, $pmi, $imod, $has_seq, $has_geno, $drop], '001000000000');
+ $nbmi++ if defined($bmi);
+ print ' '.jsonarr([$i, $brint, $guid, $$dxd[0], $ridx, $sidx, $age, $pmi, $imod, $has_seq, $has_geno, $drop, $bmi], '0010000000000');
 }
 print "\n],\n";
 my $nbrains=$i;
@@ -417,6 +420,10 @@ if ($outfile) {
  }
  die("Error: datasets/sdata arrays do not match the number of data types ($tmpfile kept)\n")
    unless @{$$j{datasets}}==@xdts && @{$$j{sdata}}==@xdts;
+ for my $subject (@{$j->{brains}}) {
+   die("Invalid brains row for Br$subject->[1] ($tmpfile kept)\n") unless @$subject==13
+     && (!defined($subject->[12]) || ($subject->[12]>0 && $subject->[12]<200));
+ }
  ## verify published totals by recounting the generated sample arrays
  for my $t (0 .. $#xdts) {
    my (%dsets, %regions, %donors);
@@ -444,7 +451,7 @@ if ($outfile) {
 }
 
 print STDERR "Done. dtypes: ".join(', ', @xdts)."\n";
-print STDERR "  brains: $nbrains ($nguid with GUID), regions: $nregs, dx: ".scalar(@dxord)."\n";
+print STDERR "  brains: $nbrains ($nguid with GUID, $nbmi with BMI), regions: $nregs, dx: ".scalar(@dxord)."\n";
 print STDERR "  samples: ".join(', ', @nsamples)."\n";
 if (%warned) {
   print STDERR "  warnings: ".join(', ', map { "$_=$warned{$_}" } sort keys %warned)."\n";

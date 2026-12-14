@@ -136,7 +136,7 @@ export const allDset2db= [ ] //array of arrays of datasets.id per experiment typ
 // global data (unaffected by filters): -- ATTN: must be populated by loadData()
 // all the demo data for each brain (with dtaNames indexes):
 export const dtaBrains = [ ];
-// array of [ brint, guid, dx-idx, race-idx, sex-idx, age, pmi, mod, has_seq, has_geno, dropped ]
+// array of [ brint, guid, dx-idx, race-idx, sex-idx, age, pmi, mod, has_seq, has_geno, dropped, bmi ]
 // bridx used anywhere else should match the index in this array, so dtaBrains[0] is always []
 //    so actual data starts at dtaBrains[1] for bridx 1
 
@@ -664,7 +664,7 @@ export function loadData(allData) {
       while (--z) poc[i].push(0)
    }
   //-- load brains
-  dtaBrains.length=0; // array of [ brint,  guid, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped ]
+  dtaBrains.length=0; // array of [ brint,  guid, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped, bmi ]
   dtaBrains.push([]); //to make brain indexes start at 1 and match dtaBrains array idx
   dtaBrIdx.length=0;  //cleared, array which has just 1 hash mapping a brint to a dtaBrains index
 
@@ -729,20 +729,20 @@ export function loadData(allData) {
     const idx = bd[0]
     const brint = bd[1]
     let guid = ''
-    let dxi = null, ri = null, si = null, age = null, pmi = null, mod = null, hasSeq = null, hasGt = null, drop = null
+    let dxi = null, ri = null, si = null, age = null, pmi = null, mod = null, hasSeq = null, hasGt = null, drop = null, bmi = null
     if (typeof bd[2] === 'string') {
-      // [idx, brint, guid, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped]
-      ;[ , , guid, dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop ] = bd
+      // [idx, brint, guid, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped, bmi]
+      ;[ , , guid, dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop, bmi = null ] = bd
     } else {
-      // [idx, brint, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped]
-      ;[ , , dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop ] = bd
+      // [idx, brint, dx#, race#, sex#, age, pmi, mod, has_seq, has_geno, dropped, bmi]
+      ;[ , , dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop, bmi = null ] = bd
     }
     if (dtaBrains.length!==idx) {
        //console.log();
        throw new Error(`[loadData] Error: brain index ${idx} mismatch (${dtaBrains.length})`);
     }
     noXBrs.add(idx); //will remove later after seen in JSON sdata
-    dtaBrains.push([brint, guid, dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop]);
+    dtaBrains.push([brint, guid, dxi, ri, si, age, pmi, mod, hasSeq, hasGt, drop, bmi]);
     br2idx[brint] = idx;
     if (!drop) {
       //update dtBrOriCounts:
@@ -1691,19 +1691,19 @@ export function getBrSelData(showSmpCounts, brSet) {
 //      to report sample counts for (0 based), e.g. [0, 1] for RNASeq, DNAmet
   const rows=[]
   let extraCols=0;
-  const hdr=['BrNum', 'Dx', 'Race', 'Sex', 'Age', 'PMI', 'MoD'] //, 'Dropped'];
+  const hdr=['BrNum', 'Dx', 'Race', 'Sex', 'Age', 'PMI', 'BMI', 'MoD'] //, 'Dropped'];
   if (Array.isArray(showSmpCounts)) {
     extraCols=showSmpCounts.length
     for (let i=0;i<extraCols;i++)
       hdr.push(xtcols[showSmpCounts[i]])
       //hdr.push(dtaDTypes[showSmpCounts[i]]+'_samples')
   }
-  // array of [brnum, dx, race, sex, age, pmi, mod, numsmpxt1, ... ]
+  // array of [brnum, dx, race, sex, age, pmi, bmi, mod, numsmpxt1, ... ]
   rows.push(hdr)
   brSet.forEach( brix => {
-     const [brint, guid, dxix, raix, six, age, pmi, mi, ...rest]=dtaBrains[brix]
+     const [brint, , dxix, raix, six, age, pmi, mi, , , , bmi]=dtaBrains[brix]
      const row=[formatBrNum(brint), dtaNames.dx[dxix],  dtaNames.race[raix],
-                              dtaNames.sex[six], age, pmi, dtaNames.mod[mi]]
+                              dtaNames.sex[six], age, pmi, bmi, dtaNames.mod[mi]]
 
      if (extraCols)
        for (let i=0; i<extraCols; i++) {

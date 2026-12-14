@@ -68,9 +68,11 @@ mod, sex, race   category name arrays (index = position + 1)
 datasets [ per dtype: [ ord, name, public, dbid, sample_count, refs ] ]
 reg      [ ord, name, fullname, dbid, count_per_dtype... ]   (regions with any samples)
 dx       [ ord, dx, name, dbid, subject_count_per_dtype... ] (all dx rows)
-brains   [ ord, brint, guid, dx#, race#, sex#, age, pmi, mod#, has_seq, genotyped, dropped ]
+brains   [ ord, brint, guid, dx#, race#, sex#, age, pmi, mod#, has_seq, genotyped, dropped, bmi ]
 sdata    [ per dtype: [ br_ord, sample_id, dataset_ord, reg_ord, proto, RNA subset ] ]
 ```
+
+In each `brains` row, `pmi` and `bmi` are numeric values or `null` when unavailable.
 
 RNA rows have a sixth field from dataset_subsets.name. A missing subset
 uses an empty string. Datasets with multiple recorded years offer a year
@@ -115,5 +117,6 @@ node -e '
 const fs=require("fs"),z=require("zlib");
 const j=JSON.parse(z.gunzipSync(fs.readFileSync("public/data/multi_dta.json.gz")).toString());
 console.log(j.dtypes, j.datasets.map(a=>a.length), "brains", j.brains.length,
-  "guids", j.brains.filter(b=>b[2]).length, "samples", j.sdata.map(a=>a.length));'
+  "guids", j.brains.filter(b=>b[2]).length, "bmi", j.brains.filter(b=>b[12]!=null).length,
+  "samples", j.sdata.map(a=>a.length));'
 ```

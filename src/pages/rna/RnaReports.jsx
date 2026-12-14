@@ -20,12 +20,12 @@ export default function RnaReports() {
   }
   const regions = [...totals.keys()].sort((a,b) => a-b)
   const ids = [...rows.keys()].sort((a,b) => bySubject ? dtaBrains[a][0]-dtaBrains[b][0] : a-b)
-  const fields = bySubject ? ['BrNum', 'Dx', 'Sex', 'Race', 'Age', 'PMI'] : ['Dataset']
+  const fields = bySubject ? ['BrNum', 'Dx', 'Sex', 'Race', 'Age', 'PMI', 'BMI'] : ['Dataset']
 
   function labels(id) {
     if (!bySubject) return [dtaNames.dset[0][id]]
-    const [br, , dx, race, sex, age, pmi] = dtaBrains[id]
-    return [formatBrNum(br), dtaNames.dx[dx], dtaNames.sex[sex], dtaNames.race[race], age, pmi]
+    const [br, , dx, race, sex, age, pmi, , , , , bmi] = dtaBrains[id]
+    return [formatBrNum(br), dtaNames.dx[dx], dtaNames.sex[sex], dtaNames.race[race], age, pmi, bmi]
   }
 
   return <section class="rna-counts">

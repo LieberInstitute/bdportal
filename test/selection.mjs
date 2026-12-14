@@ -10,6 +10,7 @@ const server=await createServer({configFile:false,appType:'custom',optimizeDeps:
   server:{middlewareMode:true,hmr:false,watch:null}})
 try {
   const ctx=await server.ssrLoadModule('/src/comp/RDataCtx.jsx')
+  const {rowCSV, rowTSV}=await server.ssrLoadModule('/src/comp/gutils.js')
   const {dtFilters:f,dtBrXsel,dtXsel,dtCounts,dtBrOriCounts,subsetCounts}=ctx
   const brains=raw.brains.filter(b=>!b[11])
   const matrix=()=>ctx.changeXType(0,true)
@@ -18,8 +19,16 @@ try {
   const sum=counts=>counts.slice(1).reduce((a,b)=>a+b,0)
   const rows=raw.sdata[0]
   assert.ok(rows.every(r=>r.length<=6),'unexpected sample fields')
+  assert.ok(raw.brains.every(b=>b.length===13 && (b[12]===null || (typeof b[12]==='number' && b[12]>0 && b[12]<200))),
+    'unexpected brains BMI fields')
+  const withBmi=brains.filter(b=>b[12]!==null)
+  const withoutBmi=brains.filter(b=>b[12]===null)
+  assert.ok(withBmi.length>0 && withoutBmi.length>0,'expected both numeric and null BMI values')
   let years=0
   ctx.loadData(structuredClone(raw))
+  for (const b of raw.brains) {
+    assert.strictEqual(ctx.dtaBrains[b[0]][11], b[12], 'BMI mismatch for Br'+b[1])
+  }
   matrix()
   assert.equal(dtBrXsel.size,brains.length)
   for (const [i,samples] of raw.sdata.entries()) {
@@ -64,8 +73,26 @@ try {
   if (br) {
     assert.equal(ctx.applyBrList(['Br'+br[1],'Br0'+br[1]]),1)
     assert.equal(ctx.applyBrList(['Br999999']),0)
-    assert.equal(ctx.getBrSelData()[1][0],'Br'+String(br[1]).padStart(4,'0'))
+    const selData=ctx.getBrSelData()
+    assert.deepEqual(selData[0],['BrNum','Dx','Race','Sex','Age','PMI','BMI','MoD'])
+    assert.equal(selData[1][0],'Br'+String(br[1]).padStart(4,'0'))
+    assert.strictEqual(selData[1][6],br[12])
   }
+  ctx.clearFilters()
+  const brWithBmi=withBmi[0]
+  const brWithoutBmi=withoutBmi[0]
+  assert.equal(ctx.applyBrList(['Br'+brWithBmi[1],'Br'+brWithoutBmi[1]]),2)
+  const bmiExport=ctx.getBrSelData()
+  const bmiIdx=bmiExport[0].indexOf('BMI')
+  assert.equal(bmiIdx,6)
+  const byBr=new Map(bmiExport.slice(1).map(row=>[row[0],row]))
+  const rowWithBmi=byBr.get('Br'+String(brWithBmi[1]).padStart(4,'0'))
+  const rowWithoutBmi=byBr.get('Br'+String(brWithoutBmi[1]).padStart(4,'0'))
+  assert.strictEqual(rowWithBmi[bmiIdx],brWithBmi[12])
+  assert.strictEqual(rowWithoutBmi[bmiIdx],null)
+  assert.equal(rowCSV(rowWithBmi).split(',')[bmiIdx],String(brWithBmi[12]))
+  assert.equal(rowCSV(rowWithoutBmi).split(',')[bmiIdx],'')
+  assert.equal(rowTSV(rowWithoutBmi).split('\t')[bmiIdx],'')
   ctx.clearFilters()
   ctx.applyFilterCond('with_gt',true)
   assert.equal(dtBrXsel.size,brains.filter(b=>b[10]).length)
@@ -103,7 +130,12 @@ try {
   assert.deepEqual(ids(dtXsel[0]),ids(rows.filter(r=>!r[4] || r[4]===4)))
   matrix()
   assert.equal(dtBrXsel.size,brains.length)
-  console.log('Checked',brains.length,'donors,',rows.length,'RNA samples,',years,'year selections.')
+  // verify legacy 12-field brains rows without BMI still load cleanly with null BMI
+  const legacy=structuredClone(raw)
+  legacy.brains=legacy.brains.map(b=>b.slice(0,12))
+  ctx.loadData(legacy)
+  assert.strictEqual(ctx.dtaBrains[brWithBmi[0]][11],null)
+  console.log('Checked',brains.length,'donors ('+withBmi.length+' with BMI),',rows.length,'RNA samples,',years,'year selections.')
 } finally {
   await server.close()
 }

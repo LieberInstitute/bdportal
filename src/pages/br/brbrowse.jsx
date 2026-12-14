@@ -29,7 +29,7 @@ const xtcolors=['#c9e9d1', '#bfdeff', '#f6cdd1' , '#fff0c1',  '#dbd0f0']
 //                 green,    blue,     red    ,   yellow,       purple
 const xtgrey='#cdcdcd'
 //const numsortCols=[   1,                                5,    6,       7,       8,       9,]
-const basecols=['#','BrNum', 'Dx', 'Race', 'Sex', 'Age', 'PMI', 'MoD' ] //region columns to be added
+const basecols=['#','BrNum', 'Dx', 'Race', 'Sex', 'Age', 'PMI', 'BMI', 'MoD' ] //region columns to be added
 const stickyWs=[54, 64]; // fixed widths for row number and BrNum only
 
 function hasGuid(guid) {
@@ -50,22 +50,22 @@ function getStickyCols(showGuids, showGenotyped) {
 	return [0, 1, getBaseCols(showGuids, showGenotyped).indexOf('Dx')]
 }
 
-function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
+function getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, showGuids, showGenotyped, brix) {
 	const cells=[`${r+1}.`, formatBrNum(brint)]
 	if (showGenotyped) cells.push(isGenotyped(brix)
 		? <span aria-label="Genotyped" title="Genotyped">{'\u2713'}</span> : '')
 	if (showGuids) cells.push(`${guid}`)
 	cells.push(`${dtaNames.dx[dxix]}`, `${dtaNames.race[raix]}`,
-						`${dtaNames.sex[six]}`, age, pmi, `${dtaNames.mod[mi]}`)
+						`${dtaNames.sex[six]}`, age ?? '', pmi ?? '', bmi ?? '', `${dtaNames.mod[mi]}`)
 	return cells
 }
 
-function getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix) {
+function getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, showGuids, showGenotyped, brix) {
 	const cells=[`${r+1}`, formatBrNum(brint)]
 	if (showGenotyped) cells.push(isGenotyped(brix) ? 1 : 0)
 	if (showGuids) cells.push(`${guid}`)
 	cells.push(`${dtaNames.dx[dxix]}`, `${dtaNames.race[raix]}`,
-						`${dtaNames.sex[six]}`, age, pmi, `${dtaNames.mod[mi]}`)
+						`${dtaNames.sex[six]}`, age ?? '', pmi ?? '', bmi ?? '', `${dtaNames.mod[mi]}`)
 	return cells
 }
 
@@ -107,7 +107,7 @@ function prepTable(byRegion, mcache) {
 		//TODO : build rds rows
 		rcols=dtaNames.reg.slice(1) //just region names
 		dtBrXsel.forEach( brix=> {
-		  const [brint, guid, dxix, raix, six, age, pmi, mi, ...rest]=dtaBrains[brix] //  [ brint,  guid, dx-idx, race-idx, sex-idx, age, pmi, has_seq, has_geno, dropped ]
+		  const [brint, guid, dxix, raix, six, age, pmi, mi, , , , bmi]=dtaBrains[brix] //  [ brint, guid, dx-idx, race-idx, sex-idx, age, pmi, mod-idx, has_seq, has_geno, dropped, bmi ]
 			// array of [ xt0-smpcount, xt1smpcount, ... ] for each region
 			const rxtcounts=rcols.map( () =>new Array(xtcols.length).fill(0) ) // zero init
 			xtcols.forEach( (v,xt)=> {
@@ -118,7 +118,7 @@ function prepTable(byRegion, mcache) {
 					 } )
 				}
 			})
-       rds.push([brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts])
+       rds.push([brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...rxtcounts])
 		})
     if (mcache) { //memoize this
        mcache.brnum=dtBrXsel.size;
@@ -129,9 +129,9 @@ function prepTable(byRegion, mcache) {
 		return [rcols, rds, false]
 	}
   // simplified table, only total sample counts per experiment data type
-  // rds should be array of [brint, guid, dxix, raix, six, age, pmi, counts...]
+  // rds should be array of [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, counts...]
 	dtBrXsel.forEach( brix=> {
-		const [brint, guid, dxix, raix, six, age, pmi, mi, ...rest]=dtaBrains[brix] //  [ brint,  guid, dx-idx, race-idx, sex-idx, age, pmi, has_seq, has_geno, dropped ]
+		const [brint, guid, dxix, raix, six, age, pmi, mi, , , , bmi]=dtaBrains[brix] //  [ brint, guid, dx-idx, race-idx, sex-idx, age, pmi, mod-idx, has_seq, has_geno, dropped, bmi ]
 		const counts=[]
 		xtcols.forEach( (v,xt)=> {
 			let sd = br2Smp[xt];
@@ -139,7 +139,7 @@ function prepTable(byRegion, mcache) {
 			if (sd && sd[brix]) snum=sd[brix].length;
 			counts.push(snum)
 		})
-		rds.push([brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts])
+		rds.push([brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...counts])
    })
 
    if (mcache) { //memoize this
@@ -161,7 +161,7 @@ function tableFilter(tblrows, brset) {
 }
 
 function getBrTblRow(rd, brix, i) {
-	const [brint, guid, dxix, raix, six, age, pmi, mi, hasSeq, hasGeno, dropped]=rd;
+	const [brint, guid, dxix, raix, six, age, pmi, mi, , , , bmi]=rd;
 	let rs = br2Smp[0];
 	let numrs = 0
 	if (rs && rs[brix]) {
@@ -179,8 +179,8 @@ function getBrTblRow(rd, brix, i) {
 	}
 	return(<tr key={i}>
 		<td>{i}.</td>	<td>{formatBrNum(brint)}</td><td>{guid}</td><td>{dtaNames.dx[dxix]}</td>
-		<td>{dtaNames.race[raix]}</td> <td>{dtaNames.sex[six]}</td>	<td>{age}</td>
-		<td>{pmi}</td> <td>{dtaNames.mod[mi]}</td>
+		<td>{dtaNames.race[raix]}</td> <td>{dtaNames.sex[six]}</td>	<td>{age ?? ''}</td>
+		<td>{pmi ?? ''}</td> <td>{bmi ?? ''}</td> <td>{dtaNames.mod[mi]}</td>
 		<td>{numrs}</td>	<td>{numds}</td>		<td>{numws}</td>
 		{/* <td>{dropped ? 'dropped' : ''}</td> */}
 	</tr>)
@@ -213,10 +213,10 @@ const BrTable = ( props ) => {
 	}
 
 	function renderRow(r, rd, byRegion) { //
-		if (byRegion) { // rd is rds.push([brint, dxix, raix, six, age, pmi, mod, ...rxtcounts]
+		if (byRegion) { // rd is [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...rxtcounts]
 			// rxtcounts are per-region arrays of counts (one for each xtype in every array)
-			const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts]=rd
-			const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids, props.showGenotyped, brix)
+			const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...rxtcounts]=rd
+			const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, props.showGuids, props.showGenotyped, brix)
 			return(<tr key={`tr${r}`}>{
 			outrd.map(  (e,i)=> {
 					let cl=null, st=null;
@@ -238,9 +238,9 @@ const BrTable = ( props ) => {
 			 }
 		</tr>)
 	 }
-		// --simplified rd: [brint, dxix, raix, six, age, pmi, counts...]
-	 const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts] =rd;
-	 const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, props.showGuids, props.showGenotyped, brix)
+		// --simplified rd: [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, counts...]
+	 const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...counts] =rd;
+	 const outrd=getDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, props.showGuids, props.showGenotyped, brix)
 		 return(<tr key={`tr${r}`}>{
 				outrd.map(  (e, i)=> {
 				 let cl=null, st=null;
@@ -370,7 +370,7 @@ const BrBrowse = ( ) => {
      m.cache.fltByRegion=byRegion
      if (byRegion) { //let pass only brains that have at least 1 region with all m.reqXType sequenced
        m.tblRows.forEach( (rd,i)=>{
-          const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts] =rd;
+          const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...rxtcounts] =rd;
           for(let ri=0;ri<rxtcounts.length;ri++) {
             let reqmet=true
             m.reqXType.forEach( v=> { reqmet &= (rxtcounts[ri][v]>0) })
@@ -379,7 +379,7 @@ const BrBrowse = ( ) => {
        })
      } else { // let pass only brains that have samples of all m.reqXType types
          m.tblRows.forEach( (rd,i)=>{
-            const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts] =rd;
+            const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...counts] =rd;
             let reqmet=true
             m.reqXType.forEach( v=> { reqmet &= (counts[v]>0) })
             if (reqmet) brSet.add(brix)
@@ -446,8 +446,8 @@ const BrBrowse = ( ) => {
           if (byRegion) {
             tblrows.forEach( (rd, r)=>{
               const shcounts=[]
-              const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...rxtcounts]=rd
-              const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix)
+              const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...rxtcounts]=rd
+              const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, showGuids, showGenotyped, brix)
               rxtcounts.forEach( (rc,i)=>{
                  rc.forEach( (c,j)=> {
                    if (showXTs[j]) outrd.push(c) //do not export unless shown
@@ -459,8 +459,8 @@ const BrBrowse = ( ) => {
           }
           // simplified table:
           tblrows.forEach( (rd, r)=>{
-            const [brix, brint, guid, dxix, raix, six, age, pmi, mi, ...counts] =rd;
-            const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, mi, showGuids, showGenotyped, brix)
+            const [brix, brint, guid, dxix, raix, six, age, pmi, bmi, mi, ...counts] =rd;
+            const outrd=getExportDemoCells(r, brint, guid, dxix, raix, six, age, pmi, bmi, mi, showGuids, showGenotyped, brix)
             counts.forEach( (c,i)=> {
                 if (showXTs[i]) outrd.push(c);
             })
