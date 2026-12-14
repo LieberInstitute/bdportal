@@ -3,17 +3,18 @@
 ## Current state
 
 The DEV candidate at https://db.libd.net/dev/bdportal/ uses devel through
-7245473. The [deployment](docs/deployment.md) identifies the two DEV services.
+1f5d85f. The [deployment](docs/deployment.md) identifies the two DEV services.
 PostgreSQL rse, PL/R module 7 and the RSE trees are documented in
-~/work/R/dbwrk at bd97378. The 2026-12-14 DEV metadata bundle has SHA-256
-29567243232559c5193163231b24e2097eaf1f6720029e0618029410e75ab6c0.
+~/work/R/dbwrk at cf3f20f. The 2026-12-14 DEV metadata bundle has SHA-256
+d17e2c9232ddbb72d6379b79baa50e07c5c2d3510acc81edd0416bde19bded29.
 
 - 3,741 donor records (3,386 with BMI), 3,734 selectable (3,379 with BMI),
   3,603 with a central genotype mapping.
   RNA selection and Counts cover 8,630 samples from 1,797 donors in 12
   datasets, including 2,534 VA_PTSD and 959 PTSD_BrainOmics samples.
-- DNAm has 1,074 array and 2,737 WGBS samples. WGS has 561 samples.
-  AANRI WGS contributes 452, including 358 with Region unrecorded.
+- DNAm has 1,074 array and 2,737 WGBS samples. WGS has 561 samples across
+  3 recorded regions: 452 DLPFC (`AANRI WGS`), 47 CRB and 62 Dura
+  (`WGS sample data`), with 0 Region unrecorded across all assays.
 - The [DEV panel](docs/genotype-download.md#current-dev-pilot) covers 477
   preferred donors and 68,945 imputed sites in 22 selected GRCh38 intervals.
   VCF, BCF and PGEN are enabled. Account levels are unchanged.
@@ -47,7 +48,6 @@ membership. Genotype requests and private owner downloads require level 2.
 1. Production promotion and any expansion of account access require a
    separate decision.
 2. Further donor coverage depends on reviewed mappings and inventory.
-   The unresolved AANRI WGS regions require specimen-level documentation.
 
 ## Next
 

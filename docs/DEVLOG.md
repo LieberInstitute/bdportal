@@ -1,5 +1,31 @@
 # Development log
 
+## 2026-12-14  AANRI WGS DLPFC region refresh in DEV
+
+Branch devel, implementation and deployed DEV build 1f5d85f.
+Source database update is recorded in `~/work/R/dbwrk` at `f95cf4b` / `cf3f20f`.
+
+### Done
+
+- Refreshed `public/data/multi_dta.json.gz` from `rse` after all 358 previously
+  blank-region `AANRI WGS` (`datasets.id = 24`) samples were assigned to `DLPFC`
+  (`r_id = 9`, confirmed by Ran Tao and Joo Heon Shin).
+- Updated `public/bdportal.readme.html` so the `Region unrecorded` help text no
+  longer cites AANRI WGS as having unrecorded regions.
+- Deployed `1f5d85f` to `/dev/bdportal/` via `./deploy.sh dev`.
+
+### Measured
+
+- Regenerated `public/data/multi_dta.json.gz` via `./refresh-data.sh`: 18
+  regions (down from 19; `Region unrecorded` absent), 561 WGS samples (452
+  `DLPFC`, 47 `CRB`, 62 `Dura`), SHA-256
+  `d17e2c9232ddbb72d6379b79baa50e07c5c2d3510acc81edd0416bde19bded29`.
+- `npm run lint`, `node test/selection.mjs`, and `./deploy.sh dev` passed.
+- Verified local (`127.0.0.1:4097/ruthere`) and HTTPS (`/api/ruthere`,
+  `/api/pgplrinit`), byte-for-byte `multi_dta.json.gz` match against
+  `https://db.libd.net/dev/bdportal/data/multi_dta.json.gz`, and
+  `node test/dev-smoke.mjs` (`r242e357cd7a17a/agePlot_n5.json.gz`).
+
 ## 2026-12-14  Donor BMI in DEV metadata bundle and frontend UI
 
 Branch devel, implementation and deployed DEV build 7245473.
